@@ -45,6 +45,17 @@ Built with **.NET 8 / WPF** and [AvalonEdit](https://github.com/icsharpcode/Aval
     field's HTML in the same engine (graphics and CSS animations included).
   - Both fall back to a simplified read-only view if the WebView2 Evergreen
     runtime is missing, and say so in the status bar.
+- **SillyTavern location & localized cards** (File menu → *Set ST Location…* /
+  *Remove ST Location*): cards that link media from your own SillyTavern
+  install (`/img/...`, `img/...`, `\img\...` links in First Message or
+  greetings) can be shown with their real artwork. Set the install folder
+  (validated: `Start.bat`, `start.sh` and `public\` must be present); the
+  choice is remembered in `%APPDATA%\CharacterCardEditor\settings.json`.
+  Opening a localized card while no location is set offers to set one (with
+  a warning that media stays broken in Display view otherwise). Local links
+  are served to the preview panes through a WebView2 virtual-host mapping of
+  `<ST>\public`, and Batch Save copies local items straight off disk.
+  Removing the location forgets it and breaks localized media again.
 - **PNG preview** (top-left) with the spec version label underneath.
 - **Find / Replace / Replace All** (Ctrl+F, Ctrl+H) in the editing pane,
   plus full Undo/Redo/Cut/Copy/Paste/Select All.
@@ -83,6 +94,12 @@ Or File → Open (Ctrl+O). Drag-and-drop and file associations are on the roadma
 - `src/CharacterCardEditor/Assets/showdown.min.js` — Showdown 2.1.0 (MIT),
   vendored from a SillyTavern installation so message previews match
   SillyTavern's rendering exactly. License: `Assets/showdown-LICENSE.txt`.
+- `src/CharacterCardEditor/Assets/purify.min.js` — DOMPurify (MPL-2.0),
+  vendored from a SillyTavern installation; the Display pipeline sanitizes
+  rendered HTML with it exactly as SillyTavern does, including the
+  `\ufffe` quote-shielding and the `unhashHTMLSpans` patch so raw HTML in
+  messages passes through unchanged. License:
+  `Assets/dompurify-LICENSE.txt`.
 - AvalonEdit (MIT) and Microsoft.Web.WebView2 (MIT) via NuGet.
 
 ## Notes / known limits

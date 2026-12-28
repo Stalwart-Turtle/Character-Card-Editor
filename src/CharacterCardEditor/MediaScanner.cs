@@ -13,7 +13,7 @@ public static class MediaScanner
 {
     public enum Kind { Image, Video, Audio }
 
-    public sealed record Item(string Designation, string Url, Kind Kind);
+    public sealed record Item(string Designation, string Url, Kind Kind, bool IsLocal);
 
     private static readonly HashSet<string> ImageExt = new(StringComparer.OrdinalIgnoreCase)
         { "png", "jpg", "jpeg", "gif", "webp", "apng", "bmp", "avif", "svg", "ico" };
@@ -23,13 +23,13 @@ public static class MediaScanner
         { "mp3", "ogg", "oga", "wav", "m4a", "aac", "flac", "opus" };
 
     // Three sources, in match order:
-    //  1. markdown image  ![alt](url)          -> media by extension, else image
-    //  2. <img src="url">                     -> media by extension, else image
-    //  3. bare http(s) URL ending in a known media extension
+    //  1. markdown image  ![alt](url)   -> any URL (http(s), /img/..., img/...)
+    //  2. <img src="url">              -> any URL
+    //  3. bare http(s) or root-relative URL ending in a known media extension
     private static readonly Regex MediaRx = new(
-        @"!\[[^\]]*\]\(\s*(?<md>https?://[^\s)]+)\s*\)" +
-        @"|<img[^>]*?\bsrc\s*=\s*[""']?(?<img>https?://[^""'\s>]+)" +
-        @"|(?<ext>https?://[^\s<>""'\)]+?\.(?:png|jpe?g|gif|webp|apng|bmp|avif|svg|ico|mp4|webm|mov|mkv|avi|mp3|ogg|oga|wav|m4a|aac|flac|opus))(?![\w])",
+        @"!\[[^\]]*\]\(\s*(?<md>[^\s)]+)\s*\)" +
+        @"|<img[^>]*?\bsrc\s*=\s*[""']?(?<img>[^""'\s>]+)" +
+        @"|(?<ext>(?:https?://|[\\/])[^\s<>""'\)]+?\.(?:png|jpe?g|gif|webp|apng|bmp|avif|svg|ico|mp4|webm|mov|mkv|avi|mp3|ogg|oga|wav|m4a|aac|flac|opus))(?![\w])",
         RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
     private static Kind? KindOfExtension(string url)
@@ -60,10 +60,16 @@ public static class MediaScanner
                             : match.Groups["img"].Success ? match.Groups["img"].Value
                             : match.Groups["ext"].Value;
                 if (string.IsNullOrWhiteSpace(url)) continue;
+                // data: URIs are self-contained, not linked media; protocol-relative
+                // URLs belong to a CDN, not the ST install.
+                if (url.StartsWith("data:", StringComparison.OrdinalIgnoreCase) ||
+                    url.StartsWith("//", StringComparison.Ordinal)) continue;
+                bool isLocal = !url.StartsWith("http://", StringComparison.OrdinalIgnoreCase) &&
+                               !url.StartsWith("https://", StringComparison.OrdinalIgnoreCase);
                 // markdown-embedded / <img> links default to image; bare URLs always
                 // carry a known media extension.
                 Kind kind = KindOfExtension(url) ?? Kind.Image;
-                items.Add(new Item($"{m + 1:00}-{++n:00}", url, kind));
+                items.Add(new Item($"{m + 1:00}-{++n:00}", url, kind, isLocal));
             }
         }
         return items;
@@ -76,12 +82,12 @@ public static class MediaScanner
     /// (src#t=0.1) with a play overlay that starts playback on click; audio shows
     /// a music note.
     /// </summary>
-    public static string BuildGalleryPage(IReadOnlyList<Item> items)
+    public static string BuildGalleryPage(IReadOnlyList<Item> items, Func<string, string>? resolveUrl = null)
     {
         var cells = new StringBuilder();
         foreach (var it in items)
         {
-            string url = WebUtility.HtmlEncode(it.Url);
+            string url = WebUtility.HtmlEncode(resolveUrl?.Invoke(it.Url) ?? it.Url);
             string inner = it.Kind switch
             {
                 Kind.Video => $"<div class=\"vwrap\"><video src=\"{url}#t=0.1\" preload=\"metadata\" muted playsinline></video><div class=\"play\">▶</div></div>",

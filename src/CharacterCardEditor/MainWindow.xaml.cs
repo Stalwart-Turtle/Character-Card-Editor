@@ -83,6 +83,7 @@ public partial class MainWindow : Window
             BuildFieldButtons();
             SelectField(null); // selects Raw JSON first? no — select Name if present else first
             UpdateStatus();
+            MaybeOfferStLocation();
         }
         catch (Exception ex)
         {
@@ -371,7 +372,8 @@ public partial class MainWindow : Window
         {
             string page = _currentField?.Key == "Creator Notes"
                 ? WrapHtml(html)
-                : STRenderer.BuildPage(html, _doc?.DisplayName ?? "Character");
+                : STRenderer.BuildPage(STRenderer.RewriteLocalUrls(html, MapLocalUrl),
+                    _doc?.DisplayName ?? "Character");
             HtmlWeb.NavigateToString(page);
         }
         catch (Exception ex)
@@ -415,6 +417,7 @@ public partial class MainWindow : Window
             HtmlWeb.CoreWebView2.Settings.AreDevToolsEnabled = false;
             HtmlWeb.CoreWebView2.Settings.AreDefaultContextMenusEnabled = true;
             _webviewReady = true;
+            ApplyMapping(HtmlWeb.CoreWebView2);
         }
         catch (Exception ex)
         {
@@ -545,7 +548,7 @@ public partial class MainWindow : Window
         }
         MediaList.Visibility = Visibility.Collapsed;
         MediaWeb.Visibility = Visibility.Visible;
-        MediaWeb.NavigateToString(MediaScanner.BuildGalleryPage(items));
+        MediaWeb.NavigateToString(MediaScanner.BuildGalleryPage(items, MapLocalUrl));
     }
 
     private async Task EnsureMediaWebAsync()
@@ -563,12 +566,147 @@ public partial class MainWindow : Window
             await init; // propagate real errors
             MediaWeb.CoreWebView2.Settings.AreDevToolsEnabled = false;
             _mediaWebReady = true;
+            ApplyMapping(MediaWeb.CoreWebView2);
         }
         catch (Exception ex)
         {
             _mediaWebBroken = true;
             StatusText.Text = $"WebView2 unavailable ({ex.Message.Split('\n')[0]}) — media listed as links.";
         }
+    }
+
+    // ================= SillyTavern location =================
+
+    private const string StVirtualHost = "stassets.local";
+
+    private static string? StPublicDir =>
+        AppSettings.StLocation is null ? null : Path.Combine(AppSettings.StLocation, "public");
+
+    /// <summary>Maps local (root-relative / relative) link targets onto the
+    /// WebView2 virtual host that is mapped to &lt;ST&gt;\public.</summary>
+    private string MapLocalUrl(string url)
+    {
+        if (StPublicDir is null) return url;
+        return $"https://{StVirtualHost}/" + url.TrimStart('/', '\\').Replace('\\', '/');
+    }
+
+    private string? ResolveLocalPath(string url)
+    {
+        if (StPublicDir is null) return null;
+        string full = Path.GetFullPath(Path.Combine(StPublicDir, url.TrimStart('/', '\\').Replace('\\', '/')));
+        return full.StartsWith(Path.GetFullPath(StPublicDir), StringComparison.OrdinalIgnoreCase) ? full : null;
+    }
+
+    private void ApplyMappingToViews()
+    {
+        if (HtmlWeb.CoreWebView2 is not null) ApplyMapping(HtmlWeb.CoreWebView2);
+        if (MediaWeb.CoreWebView2 is not null) ApplyMapping(MediaWeb.CoreWebView2);
+    }
+
+    private void ApplyMapping(CoreWebView2 core)
+    {
+        try
+        {
+            if (StPublicDir is null) core.ClearVirtualHostNameToFolderMapping(StVirtualHost);
+            else core.SetVirtualHostNameToFolderMapping(StVirtualHost, StPublicDir,
+                CoreWebView2HostResourceAccessKind.Allow);
+        }
+        catch (Exception ex)
+        {
+            StatusText.Text = $"ST media mapping failed: {ex.Message.Split('\n')[0]}";
+        }
+    }
+
+    private void SetStLocation_Click(object sender, RoutedEventArgs e) => SetStLocationFlow();
+
+    /// <summary>Folder picker + validation; shared by the menu item and the
+    /// localized-card prompt. Returns true when a location is now set.</summary>
+    private bool SetStLocationFlow()
+    {
+        var dlg = new OpenFolderDialog { Title = "Select your SillyTavern installation folder" };
+        if (AppSettings.StLocation is not null && Directory.Exists(AppSettings.StLocation))
+            dlg.InitialDirectory = AppSettings.StLocation;
+        if (dlg.ShowDialog(this) != true) return false;
+        var (ok, reason) = AppSettings.ValidateStLocation(dlg.FolderName);
+        if (!ok)
+        {
+            MessageBox.Show(this, $"That folder is not a valid SillyTavern install.\n\n{reason}.",
+                "Invalid SillyTavern folder", MessageBoxButton.OK, MessageBoxImage.Warning);
+            return false;
+        }
+        AppSettings.SetStLocation(dlg.FolderName);
+        StatusText.Text = $"SillyTavern location set: {dlg.FolderName}";
+        ApplyMappingToViews();
+        RefreshLocalMediaViews();
+        return true;
+    }
+
+    private void RemoveStLocation_Click(object sender, RoutedEventArgs e)
+    {
+        if (!ConfirmRemoveStLocation()) return;
+        AppSettings.RemoveStLocation();
+        StatusText.Text = "SillyTavern location removed — localized cards' media will no longer resolve.";
+        ApplyMappingToViews();
+        RefreshLocalMediaViews();
+    }
+
+    /// <summary>Confirmation popup with Remove / Cancel buttons (as specified).</summary>
+    private bool ConfirmRemoveStLocation()
+    {
+        var dlg = new Window
+        {
+            Title = "Remove ST Location",
+            Width = 480, Height = 200,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            Owner = this,
+            ResizeMode = ResizeMode.NoResize,
+            Background = System.Windows.Media.Brushes.White,
+        };
+        var panel = new StackPanel { Margin = new Thickness(16) };
+        panel.Children.Add(new TextBlock
+        {
+            Text = "This will remove the reference location for SillyTavern for this app.  " +
+                   "This will break media for localized cards.",
+            TextWrapping = TextWrapping.Wrap,
+        });
+        var buttons = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            HorizontalAlignment = HorizontalAlignment.Right,
+            Margin = new Thickness(0, 18, 0, 0),
+        };
+        var remove = new Button { Content = "Remove", IsDefault = true, Padding = new Thickness(18, 4, 18, 4), Margin = new Thickness(0, 0, 8, 0) };
+        var cancel = new Button { Content = "Cancel", IsCancel = true, Padding = new Thickness(18, 4, 18, 4) };
+        buttons.Children.Add(remove);
+        buttons.Children.Add(cancel);
+        panel.Children.Add(buttons);
+        dlg.Content = panel;
+        remove.Click += (_, _) => dlg.DialogResult = true;
+        return dlg.ShowDialog() == true;
+    }
+
+    /// <summary>Offer to set the ST location when a localized card is opened
+    /// and no location is set yet.</summary>
+    private void MaybeOfferStLocation()
+    {
+        if (_doc is null || AppSettings.StLocation is not null) return;
+        var messages = new List<string> { CardDocument.Text(_doc.Data["first_mes"]) };
+        if (_doc.Data["alternate_greetings"] is JsonArray alt)
+            foreach (var n in alt) messages.Add(CardDocument.Text(n));
+        if (!MediaScanner.Scan(messages).Any(it => it.IsLocal)) return;
+        var r = MessageBox.Show(this,
+            "This card references local media files (links that resolve against your SillyTavern installation).\n\n" +
+            "If no SillyTavern location is set, images and other media will be broken links in the Display view.\n\n" +
+            "Set your SillyTavern installation location now?",
+            "Localized card", MessageBoxButton.YesNo, MessageBoxImage.Question);
+        if (r == MessageBoxResult.Yes) SetStLocationFlow();
+    }
+
+    /// <summary>After the ST location changes, refresh whatever view shows media.</summary>
+    private void RefreshLocalMediaViews()
+    {
+        if (_htmlMode) _ = ShowHtmlViewAsync();
+        else if (_extractionMode && _scanItems.Count > 0) ExtractMedia_Click(this, new RoutedEventArgs());
     }
 
     // ================= Batch Save =================
@@ -694,6 +832,25 @@ public partial class MainWindow : Window
             StatusText.Text = $"Batch Save {i + 1}/{_scanItems.Count}: {it.Designation} ({it.Kind})…";
             try
             {
+                if (it.IsLocal)
+                {
+                    // Localized card: copy straight out of the ST install.
+                    var src = ResolveLocalPath(it.Url);
+                    if (src is null || !File.Exists(src))
+                    {
+                        fail++;
+                        StatusText.Text = $"Batch Save: {it.Designation} failed — local file not found ({it.Url})";
+                    }
+                    else
+                    {
+                        await File.WriteAllBytesAsync(
+                            Path.Combine(folder, $"{prefix}-{it.Designation}{Path.GetExtension(src)}"),
+                            await File.ReadAllBytesAsync(src));
+                        ok++;
+                    }
+                    await Task.Delay(1);
+                    continue;
+                }
                 using var resp = await MediaHttp.GetAsync(it.Url, HttpCompletionOption.ResponseHeadersRead);
                 if (!resp.IsSuccessStatusCode)
                 {

@@ -10,26 +10,27 @@ namespace CharacterCardEditor;
 /// greetings) the way SillyTavern does: macros substituted, then the same
 /// Showdown converter with the same options ST configures in
 /// public/script.js (reloadMarkdownProcessor), inside a WebView2.
-/// showdown.min.js 2.1.0 is vendored from ST's node_modules (MIT, see
-/// Assets/showdown-LICENSE.txt) so the markdown behaviour matches exactly.
+/// showdown.min.js 2.1.0 and purify.min.js (DOMPurify) are vendored from ST's
+/// node_modules (MIT, see Assets/*-LICENSE.txt) so the markdown behaviour and
+/// the sanitization step match ST exactly.
 /// </summary>
 public static class STRenderer
 {
     private static string? _showdownJs;
+    private static string? _purifyJs;
 
-    public static string ShowdownJs
+    private static string LoadResource(string suffix)
     {
-        get
-        {
-            if (_showdownJs is not null) return _showdownJs;
-            var asm = Assembly.GetExecutingAssembly();
-            var name = asm.GetManifestResourceNames()
-                .First(n => n.EndsWith("showdown.min.js", StringComparison.OrdinalIgnoreCase));
-            using var stream = asm.GetManifestResourceStream(name);
-            using var reader = new StreamReader(stream);
-            return _showdownJs = reader.ReadToEnd();
-        }
+        var asm = Assembly.GetExecutingAssembly();
+        var name = asm.GetManifestResourceNames()
+            .First(n => n.EndsWith(suffix, StringComparison.OrdinalIgnoreCase));
+        using var stream = asm.GetManifestResourceStream(name)!;
+        using var reader = new StreamReader(stream);
+        return reader.ReadToEnd();
     }
+
+    public static string ShowdownJs => _showdownJs ??= LoadResource("showdown.min.js");
+    public static string PurifyJs => _purifyJs ??= LoadResource("purify.min.js");
 
     /// <summary>
     /// Substitutes the macros a card preview can meaningfully resolve:
@@ -69,6 +70,45 @@ public static class STRenderer
     /// vendored Showdown run. Raw &lt;script&gt; blocks are stripped from the
     /// card text first (ST sanitizes with DOMPurify; we simply never run it).
     /// </summary>
+    private static readonly Regex LocalLinkRx = new(
+        @"(!\[[^\]]*\]\(\s*)(?<u>[^\s)]+)(\s*\))|(<img[^>]*?\bsrc\s*=\s*[""']?)(?<u2>[^""'\s>]+)",
+        RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+    /// <summary>Rewrites non-http(s) link targets (root-relative or relative
+    /// paths, e.g. /img/... or img/cardassets/...) through <paramref name="map"/>
+    /// so localized cards' media can resolve against the SillyTavern install.
+    /// If the map is the identity, the text is unchanged.</summary>
+    public static string RewriteLocalUrls(string text, Func<string, string> map)
+    {
+        return LocalLinkRx.Replace(text, m =>
+        {
+            // Numbering-independent: rebuild prefix/suffix from the match span
+            // around the captured URL (group indices shifted on us once).
+            var uc = m.Groups["u"];
+            if (uc.Success)
+            {
+                string u = uc.Value;
+                if (!IsLocalTarget(u)) return m.Value;
+                int uOff = uc.Index - m.Index;
+                return m.Value.Substring(0, uOff)
+                     + map(u)
+                     + m.Value.Substring(uOff + u.Length);
+            }
+            var uc2 = m.Groups["u2"];
+            string u2v = uc2.Value;
+            if (!IsLocalTarget(u2v)) return m.Value;
+            int off2 = uc2.Index - m.Index;
+            return m.Value.Substring(0, off2) + map(u2v);
+        });
+    }
+
+    private static bool IsLocalTarget(string url) =>
+        !url.StartsWith("http://", StringComparison.OrdinalIgnoreCase) &&
+        !url.StartsWith("https://", StringComparison.OrdinalIgnoreCase) &&
+        !url.StartsWith("data:", StringComparison.OrdinalIgnoreCase) &&
+        !url.StartsWith("#", StringComparison.Ordinal) &&
+        !url.StartsWith("//", StringComparison.Ordinal);
+
     public static string BuildPage(string rawText, string charName)
     {
         var md = SubstituteMacros(rawText, charName, "User");
@@ -109,10 +149,19 @@ public static class STRenderer
             {{ShowdownJs}}
             </script>
             <script>
+            {{PurifyJs}}
+            </script>
+            <script>
             (function () {
               var text = {{jsText}};
-              // Mirror SillyTavern's pre-conversion: quoted text becomes <q>,
-              // code/style spans are protected from the quote regex (script.js).
+              // Mirror SillyTavern's pre-conversion: quotes inside HTML tags
+              // are shielded with \ufffe so the quote regex below can't match
+              // them (script.js, the encode_tags guard), then restored.
+              text = text.replace(/<([^>]+)>/g, function (_, contents) {
+                return '<' + contents.replace(/"/g, '\ufffe') + '>';
+              });
+              // Quoted text becomes <q>, code/style spans are protected from
+              // the quote regex (script.js).
               text = text.replace(
                 /<style>[\s\S]*?<\/style>|```[\s\S]*?```|~~~[\s\S]*?~~~|``[\s\S]*?``|`[^`]*`|(".*?")|(\u201C.*?\u201D)|(\u00AB.*?\u00BB)|(\u300C.*?\u300D)|(\u300E.*?\u300F)|(\uFF02.*?\uFF02)/gim,
                 function (match, p1, p2, p3, p4, p5, p6) {
@@ -124,6 +173,26 @@ public static class STRenderer
                   if (p6) return '<q>\uFF02' + p6.slice(1, -1) + '\uFF02</q>';
                   return match;
                 });
+              text = text.replace(/\ufffe/g, '"');
+              // Same patch as ST's addShowdownPatch(): restore hashed HTML
+              // spans unrestrictedly so raw <img>/<div>/... pass through.
+              showdown.subParser('unhashHTMLSpans', function (text, options, globals) {
+                'use strict';
+                text = globals.converter._dispatch('unhashHTMLSpans.before', text, globals);
+                for (var i = 0; i < globals.gHtmlSpans.length; ++i) {
+                  var repText = globals.gHtmlSpans[i];
+                  var limit = 0;
+                  while (/\u00A8C(\d+)C/.test(repText)) {
+                    var num = RegExp.$1;
+                    repText = repText.replace('\u00A8C' + num + 'C', globals.gHtmlSpans[num]);
+                    if (limit > 10000) break;
+                    limit++;
+                  }
+                  text = text.replace('\u00A8C' + i + 'C', repText);
+                }
+                text = globals.converter._dispatch('unhashHTMLSpans.after', text, globals);
+                return text;
+              });
               // Same options as SillyTavern reloadMarkdownProcessor().
               var converter = new showdown.Converter({
                 emoji: true,
@@ -139,6 +208,16 @@ public static class STRenderer
               html = html.replace(/<code(.*)>[\s\S]*?<\/code>/g, function (m) {
                 return m.replace(/&amp;/g, '&');
               });
+              // Same final step as ST: DOMPurify sanitization (keeps img/video/
+              // audio/controls, drops scripts and event handlers), then links
+              // open in a new tab like ST's afterSanitizeAttributes hook.
+              DOMPurify.addHook('afterSanitizeAttributes', function (node) {
+                if ('target' in node) {
+                  node.setAttribute('target', '_blank');
+                  node.setAttribute('rel', 'noopener');
+                }
+              });
+              html = DOMPurify.sanitize(html);
               document.getElementById('mes_text').innerHTML = html.trim();
             })();
             </script>
