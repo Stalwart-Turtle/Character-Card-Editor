@@ -16,6 +16,7 @@ public partial class MainWindow : Window
     private FieldDef? _currentField;
     private SearchPanel? _searchPanel;
     private bool _dirty;
+    private bool _suppressDirty; // true while we set editor text programmatically
 
     // Greeting navigation state (for Alternate Greetings / Group-Only Greetings)
     private List<string> _greetings = new();
@@ -25,7 +26,7 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
-        Editor.Document.TextChanged += (_, _) => MarkDirty();
+        Editor.Document.TextChanged += (_, _) => { if (!_suppressDirty) MarkDirty(); };
         _searchPanel = SearchPanel.Install(Editor);
         _searchPanel.Close();
 
@@ -161,15 +162,12 @@ public partial class MainWindow : Window
     private void LoadPreview(CardDocument doc)
     {
         PreviewImage.Source = null;
-        if (doc.Format != CardFormat.Png || doc.ImageData.Length == 0)
-        {
-            // Try to synthesize a placeholder: just clear it.
+        if (doc.Format != CardFormat.Png || !doc.HasImage)
             return;
-        }
         try
         {
             var img = new BitmapImage();
-            using var ms = new MemoryStream(BuildPngFile(doc));
+            using var ms = new MemoryStream(CardFile.BuildPreviewPng(doc));
             img.BeginInit();
             img.CacheOption = BitmapCacheOption.OnLoad;
             img.StreamSource = ms;
@@ -177,32 +175,11 @@ public partial class MainWindow : Window
             img.Freeze();
             PreviewImage.Source = img;
         }
-        catch
+        catch (Exception ex)
         {
             PreviewImage.Source = null;
+            StatusText.Text = "Preview failed: " + ex.Message;
         }
-    }
-
-    /// <summary>Rebuilds a full PNG (signature + chunks + IEND) for preview display.</summary>
-    private static byte[] BuildPngFile(CardDocument doc)
-    {
-        using var ms = new MemoryStream();
-        ms.Write([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]);
-        ms.Write(doc.ImageData);
-        // IEND
-        var len = new byte[] { 0, 0, 0, 0 };
-        ms.Write(len);
-        ms.Write(System.Text.Encoding.ASCII.GetBytes("IEND"));
-        uint crc = 0xFFFFFFFF;
-        var crcData = System.Text.Encoding.ASCII.GetBytes("IEND");
-        foreach (var b in crcData)
-        {
-            crc ^= b;
-            for (var i = 0; i < 8; i++) crc = (crc & 1) != 0 ? (crc >> 1) ^ 0xEDB88320 : crc >> 1;
-        }
-        crc = ~crc;
-        ms.Write([.. new[] { (byte)(crc >> 24), (byte)(crc >> 16), (byte)(crc >> 8), (byte)crc }]);
-        return ms.ToArray();
     }
 
     // ================= Field buttons =================
@@ -258,7 +235,9 @@ public partial class MainWindow : Window
     private void LoadFieldIntoEditor(FieldDef f)
     {
         if (_doc is null) return;
-
+        _suppressDirty = true;
+        try
+        {
         if (_greetingMode)
         {
             var arr = GetGreetingArray(f);
@@ -278,6 +257,8 @@ public partial class MainWindow : Window
         }
         Editor.IsReadOnly = false;
         Editor.Focus();
+        }
+        finally { _suppressDirty = false; }
     }
 
     private JsonArray GetGreetingArray(FieldDef f)
@@ -311,10 +292,21 @@ public partial class MainWindow : Window
         }
         catch (Exception ex)
         {
-            MessageBox.Show(this, $"Field '{f.Label}' could not be applied:\n{ex.Message}",
+            MessageBox.Show(this,
+                $"Field '{f.Label}' could not be applied:\n{ex.Message}\n\n" +
+                "Fix the text above, or press Escape to revert this field's edit and continue.",
                 "Invalid content", MessageBoxButton.OK, MessageBoxImage.Warning);
             return false;
         }
+    }
+
+    /// <summary>Discards the current field's unsaved edit (Escape). The card keeps its loaded value.</summary>
+    private void RevertCurrentField()
+    {
+        if (_doc is null || _currentField is null) return;
+        _greetingIndex = 0;
+        LoadFieldIntoEditor(_currentField);
+        StatusText.Text = $"Reverted edit to '{_currentField.Label}'";
     }
 
     private void UpdateInfoBar(FieldDef f)
@@ -383,7 +375,12 @@ public partial class MainWindow : Window
             MarkDirty();
             dlg.Close();
             // refresh any open Raw JSON view
-            if (_currentField?.Key == "Raw JSON") Editor.Text = FieldModel.ValueText(_doc, _currentField);
+            if (_currentField?.Key == "Raw JSON")
+            {
+                _suppressDirty = true;
+                Editor.Text = FieldModel.ValueText(_doc, _currentField);
+                _suppressDirty = false;
+            }
         };
         dlg.ShowDialog();
     }
@@ -406,6 +403,7 @@ public partial class MainWindow : Window
 
     private void Replace_Click(object sender, RoutedEventArgs e) => ShowReplaceDialog(all: false);
     private void ReplaceAll_Click(object sender, RoutedEventArgs e) => ShowReplaceDialog(all: true);
+    private void RevertField_Click(object sender, RoutedEventArgs e) => RevertCurrentField();
 
     private void ShowReplaceDialog(bool all)
     {
@@ -634,6 +632,8 @@ public partial class MainWindow : Window
         { Find_Click(this, new RoutedEventArgs()); e.Handled = true; }
         else if (e.Key == System.Windows.Input.Key.H && (Keyboard.Modifiers & ModifierKeys.Control) != 0)
         { Replace_Click(this, new RoutedEventArgs()); e.Handled = true; }
+        else if (e.Key == System.Windows.Input.Key.Escape && _currentField is not null)
+        { RevertCurrentField(); e.Handled = true; }
         base.OnKeyDown(e);
     }
 }

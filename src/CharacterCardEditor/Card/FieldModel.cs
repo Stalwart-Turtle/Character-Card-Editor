@@ -119,33 +119,63 @@ public static class FieldModel
         var data = doc.Data;
         switch (f.Kind)
         {
-            case "rawjson":
-                doc.Root = JsonNode.Parse(text) ?? throw new InvalidDataException("Invalid JSON.");
+            case "rawjson" when f.Key == "Raw JSON":
+                if (string.IsNullOrWhiteSpace(text))
+                    throw new InvalidDataException("The card JSON cannot be empty.");
+                doc.Root = ParseJson(text, f.Label);
                 break;
+
+            case "rawjson":
+                // Optional object field (extensions, character_book, creator_notes_multilingual…).
+                // Empty text REMOVES the field; it must never replace the card root.
+                if (string.IsNullOrWhiteSpace(text))
+                    data[f.KeyName()] = null;
+                else
+                    data[f.KeyName()] = ParseJson(text, f.Label);
+                break;
+
             case "list":
                 {
-                    var arr = JsonNode.Parse(text) as JsonArray ?? ParseArrayLenient(text);
-                    SetReal(data, f.Key, arr);
+                    var real = GetRealKey(f.Key);
+                    if (string.IsNullOrWhiteSpace(text))
+                    {
+                        // empty: remove if the field didn't exist, else normalize to []
+                        if (data[real] is null) data[real] = null;
+                        else data[real] = new JsonArray();
+                    }
+                    else
+                    {
+                        data[real] = JsonNode.Parse(text) as JsonArray ?? ParseArrayLenient(text);
+                    }
                     break;
                 }
+
             default:
                 data[f.KeyName()] = text;
                 break;
         }
     }
 
-    private static void SetReal(JsonObject data, string key, JsonNode? value)
+    private static JsonNode ParseJson(string text, string label)
     {
-        var real = key switch
+        try
         {
-            "Tags" => "tags",
-            "Alternate Greetings" => "alternate_greetings",
-            "Group-Only Greetings" => "group_only_greetings",
-            "Source" => "source",
-            _ => key,
-        };
-        data[real] = value;
+            return JsonNode.Parse(text) ?? throw new InvalidDataException("value is null");
+        }
+        catch (Exception ex) when (ex is not InvalidDataException)
+        {
+            throw new InvalidDataException($"{ex.Message}");
+        }
     }
+
+    private static string GetRealKey(string key) => key switch
+    {
+        "Tags" => "tags",
+        "Alternate Greetings" => "alternate_greetings",
+        "Group-Only Greetings" => "group_only_greetings",
+        "Source" => "source",
+        _ => key,
+    };
 
     private static JsonArray ParseArrayLenient(string text)
     {

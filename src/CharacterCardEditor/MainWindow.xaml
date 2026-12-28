@@ -39,13 +39,9 @@
             </Setter>
         </Style>
 
-        <Style TargetType="MenuItem">
-            <Setter Property="Foreground" Value="#FFDDDDDD"/>
-        </Style>
-        <Style TargetType="Menu">
-            <Setter Property="Background" Value="#FF2B2D31"/>
-            <Setter Property="Foreground" Value="#FFDDDDDD"/>
-        </Style>
+        <!-- NOTE: no Menu/MenuItem style overrides — WPF dropdown popups render on the
+             default white system background, so any light foreground color we set here
+             becomes invisible text. Default theme keeps menus readable. -->
     </Window.Resources>
 
     <DockPanel>
@@ -71,6 +67,9 @@
                 <MenuItem Header="_Find..." InputGestureText="Ctrl+F" Click="Find_Click"/>
                 <MenuItem Header="_Replace..." InputGestureText="Ctrl+H" Click="Replace_Click"/>
                 <MenuItem Header="Replace _All" Click="ReplaceAll_Click"/>
+                <Separator/>
+                <MenuItem Header="_Revert field edit" InputGestureText="Esc" Click="RevertField_Click"
+                          ToolTip="Discard unsaved changes to the selected field"/>
             </MenuItem>
             <MenuItem Header="_Card">
                 <MenuItem Header="_New v2 from current" Click="NewV2_Click"/>

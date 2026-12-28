@@ -32,6 +32,9 @@ public sealed class CardDocument
     public byte[] ImageData { get; set; } = Array.Empty<byte>();
     public string SourcePath { get; set; } = "";
 
+    /// <summary>True when the container actually carries PNG image data.</summary>
+    public bool HasImage => AllChunks.Any(c => c.Type == "IHDR");
+
     // --- spec helpers -------------------------------------------------------
 
     public JsonObject Data => Root is JsonObject o && o["data"] is JsonObject d ? d : Root as JsonObject ?? new JsonObject();
@@ -160,25 +163,7 @@ public static class CardFile
         if (primary is null) throw new InvalidDataException("No card data found in PNG.");
 
         doc.Root = CardFile.DecodeCard(System.Text.Encoding.UTF8.GetString(primary.Payload));
-
-        // Keep image bytes: rebuild from IHDR+IDAT chunks.
-        var image = new List<byte[]>();
-        foreach (var c in doc.AllChunks)
-            if (c.Type is "IHDR" or "IDAT")
-            {
-                image.Add(LengthPrefix(c.Body.Length));
-                image.Add(Encoding.ASCII.GetBytes(c.Type));
-                image.Add(c.Body);
-            }
-        doc.ImageData = image.SelectMany(x => x).ToArray();
         return doc;
-    }
-
-    private static byte[] LengthPrefix(int len)
-    {
-        var b = new byte[4];
-        BinaryPrimitives.WriteInt32BigEndian(b, len);
-        return b;
     }
 
     private static (string Keyword, string Text, byte[] NewBody)? TryParseTextChunk(string type, byte[] body)
@@ -241,6 +226,22 @@ public static class CardFile
         var keyword = Encoding.ASCII.GetString(body, 0, nul);
         var payload = Encoding.UTF8.GetString(body, nul + 1, body.Length - nul - 1);
         return (keyword, payload, body);
+    }
+
+    /// <summary>
+    /// Rebuilds a complete, valid PNG (signature + IHDR/IDAT via WriteChunk + IEND) for
+    /// preview display. Chunks must go through WriteChunk so every chunk gets its CRC —
+    /// a CRC-less stream is rejected outright by WPF's image decoder.
+    /// </summary>
+    public static byte[] BuildPreviewPng(CardDocument doc)
+    {
+        var ms = new MemoryStream();
+        ms.Write([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]);
+        foreach (var c in doc.AllChunks)
+            if (c.Type is "IHDR" or "IDAT")
+                WriteChunk(ms, c.Type, c.Body);
+        WriteChunk(ms, "IEND", []);
+        return ms.ToArray();
     }
 
     private static byte[] TextBody(string keyword, string payload)
