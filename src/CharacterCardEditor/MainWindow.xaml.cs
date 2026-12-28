@@ -1,0 +1,639 @@
+using System.IO;
+using System.Text.Json.Nodes;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media.Imaging;
+using ICSharpCode.AvalonEdit.Search;
+using Microsoft.Win32;
+using CharacterCardEditor.Card;
+
+namespace CharacterCardEditor;
+
+public partial class MainWindow : Window
+{
+    private CardDocument? _doc;
+    private FieldDef? _currentField;
+    private SearchPanel? _searchPanel;
+    private bool _dirty;
+
+    // Greeting navigation state (for Alternate Greetings / Group-Only Greetings)
+    private List<string> _greetings = new();
+    private int _greetingIndex;
+    private bool _greetingMode;
+
+    public MainWindow()
+    {
+        InitializeComponent();
+        Editor.Document.TextChanged += (_, _) => MarkDirty();
+        _searchPanel = SearchPanel.Install(Editor);
+        _searchPanel.Close();
+
+        // open a card passed on the command line
+        var args = Environment.GetCommandLineArgs();
+        if (args.Length > 1 && File.Exists(args[1]))
+            Loaded += (_, _) => OpenCard(args[1]);
+    }
+
+    private void MarkDirty()
+    {
+        _dirty = true;
+        UpdateStatus();
+    }
+
+    private void UpdateStatus()
+    {
+        if (_doc is null) { StatusText.Text = "Open a card to begin (File → Open, Ctrl+O)"; return; }
+        var name = _doc.DisplayName;
+        var fmt = _doc.Format switch
+        {
+            CardFormat.Png => "PNG",
+            CardFormat.Charx => "CHARX",
+            _ => "JSON",
+        };
+        StatusText.Text = $"{( _dirty ? "• " : "")}{name} — {fmt} — {_doc.Spec} v{_doc.SpecVersion}" +
+                          (_dirty ? "  (unsaved changes)" : "  (saved)");
+    }
+
+    // ================= File =================
+
+    private void OpenCard_Click(object sender, RoutedEventArgs e) => OpenCard();
+
+    private void OpenCard(string? path = null)
+    {
+        path ??= AskOpenPath();
+        if (path is null) return;
+        try
+        {
+            var doc = CardFile.Load(path);
+            _doc = doc;
+            _dirty = false;
+            LoadPreview(doc);
+            SpecLabel.Text = $"{doc.Spec}  v{doc.SpecVersion}";
+            NameLabel.Text = doc.DisplayName;
+            BuildFieldButtons();
+            SelectField(null); // selects Raw JSON first? no — select Name if present else first
+            UpdateStatus();
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(this, $"Could not open card:\n{ex.Message}", "Open failed",
+                MessageBoxButton.OK, MessageBoxImage.Error);
+        }
+    }
+
+    private string? AskOpenPath()
+    {
+        var dlg = new OpenFileDialog
+        {
+            Title = "Open character card",
+            Filter = string.Join("|", CardFile.OpenFilters),
+            InitialDirectory = _doc is null ? Environment.GetFolderPath(Environment.SpecialFolder.Desktop)
+                                            : Path.GetDirectoryName(_doc.SourcePath),
+        };
+        return dlg.ShowDialog(this) == true ? dlg.FileName : null;
+    }
+
+    private void SaveCard_Click(object sender, RoutedEventArgs e) => SaveCard();
+
+    private void SaveCard()
+    {
+        if (_doc is null) return;
+        if (!CommitCurrentField()) return;
+        try
+        {
+            WriteDoc(_doc, _doc.SourcePath);
+            _dirty = false;
+            UpdateStatus();
+            StatusText.Text = $"Saved {_doc.SourcePath}";
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(this, $"Save failed:\n{ex.Message}", "Save failed",
+                MessageBoxButton.OK, MessageBoxImage.Error);
+        }
+    }
+
+    private void ExportCard_Click(object sender, RoutedEventArgs e)
+    {
+        if (_doc is null) return;
+        if (!CommitCurrentField()) return;
+        var dlg = new SaveFileDialog
+        {
+            Title = "Export card as…",
+            Filter = string.Join("|", CardFile.SaveFilters),
+            FilterIndex = _doc.Format switch
+            {
+                CardFormat.Png => 1,
+                CardFormat.Charx => 2,
+                _ => 3,
+            },
+            FileName = Path.GetFileNameWithoutExtension(_doc.SourcePath) + "_export",
+            InitialDirectory = Path.GetDirectoryName(_doc.SourcePath),
+        };
+        if (dlg.ShowDialog(this) != true) return;
+        try
+        {
+            WriteDoc(_doc, dlg.FileName);
+            StatusText.Text = $"Exported to {dlg.FileName}";
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(this, $"Export failed:\n{ex.Message}", "Export failed",
+                MessageBoxButton.OK, MessageBoxImage.Error);
+        }
+    }
+
+    private static void WriteDoc(CardDocument doc, string path)
+    {
+        if (path.EndsWith(".png", StringComparison.OrdinalIgnoreCase))
+            CardFile.SavePng(doc, path, backfill: doc.IsV3);
+        else if (path.EndsWith(".charx", StringComparison.OrdinalIgnoreCase))
+            CardFile.SaveCharx(doc, path);
+        else
+            CardFile.SaveJson(doc, path);
+    }
+
+    private void Exit_Click(object sender, RoutedEventArgs e) => Close();
+
+    // ================= Preview =================
+
+    private void LoadPreview(CardDocument doc)
+    {
+        PreviewImage.Source = null;
+        if (doc.Format != CardFormat.Png || doc.ImageData.Length == 0)
+        {
+            // Try to synthesize a placeholder: just clear it.
+            return;
+        }
+        try
+        {
+            var img = new BitmapImage();
+            using var ms = new MemoryStream(BuildPngFile(doc));
+            img.BeginInit();
+            img.CacheOption = BitmapCacheOption.OnLoad;
+            img.StreamSource = ms;
+            img.EndInit();
+            img.Freeze();
+            PreviewImage.Source = img;
+        }
+        catch
+        {
+            PreviewImage.Source = null;
+        }
+    }
+
+    /// <summary>Rebuilds a full PNG (signature + chunks + IEND) for preview display.</summary>
+    private static byte[] BuildPngFile(CardDocument doc)
+    {
+        using var ms = new MemoryStream();
+        ms.Write([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]);
+        ms.Write(doc.ImageData);
+        // IEND
+        var len = new byte[] { 0, 0, 0, 0 };
+        ms.Write(len);
+        ms.Write(System.Text.Encoding.ASCII.GetBytes("IEND"));
+        uint crc = 0xFFFFFFFF;
+        var crcData = System.Text.Encoding.ASCII.GetBytes("IEND");
+        foreach (var b in crcData)
+        {
+            crc ^= b;
+            for (var i = 0; i < 8; i++) crc = (crc & 1) != 0 ? (crc >> 1) ^ 0xEDB88320 : crc >> 1;
+        }
+        crc = ~crc;
+        ms.Write([.. new[] { (byte)(crc >> 24), (byte)(crc >> 16), (byte)(crc >> 8), (byte)crc }]);
+        return ms.ToArray();
+    }
+
+    // ================= Field buttons =================
+
+    private void BuildFieldButtons()
+    {
+        FieldButtons.Children.Clear();
+        if (_doc is null) return;
+
+        foreach (var f in FieldModel.Visible(_doc))
+        {
+            var btn = new Button
+            {
+                Content = f.Label,
+                Style = (Style)Resources["FieldButton"],
+                Tag = f,
+            };
+            btn.Click += FieldButton_Click;
+            if (f.Key == "Name")
+                btn.Content = "Name  (rename…)";
+            FieldButtons.Children.Add(btn);
+        }
+    }
+
+    private void FieldButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { Tag: FieldDef f } btn) return;
+        if (f.Key == "Name")
+        {
+            RenameDialog();
+            return;
+        }
+        if (!CommitCurrentField()) return;
+        SelectField(f);
+        foreach (var child in FieldButtons.Children)
+            if (child is Button b)
+            {
+                if (ReferenceEquals(b.Tag, f)) b.Background = System.Windows.Media.Brushes.DarkSlateBlue;
+                else b.ClearValue(BackgroundProperty);
+            }
+    }
+
+    private void SelectField(FieldDef? f)
+    {
+        if (_doc is null) return;
+        f ??= FieldModel.Fields.First(x => x.Key == "Raw JSON");
+        _currentField = f;
+        _greetingMode = f.Key is "Alternate Greetings" or "Group-Only Greetings";
+        LoadFieldIntoEditor(f);
+        UpdateInfoBar(f);
+    }
+
+    private void LoadFieldIntoEditor(FieldDef f)
+    {
+        if (_doc is null) return;
+
+        if (_greetingMode)
+        {
+            var arr = GetGreetingArray(f);
+            _greetings = arr.Select(n => CardDocument.Text(n)).ToList();
+            if (_greetings.Count == 0) _greetings.Add("");
+            _greetingIndex = Math.Min(_greetingIndex, _greetings.Count - 1);
+            Editor.Text = _greetings[_greetingIndex];
+            GreetingNav.Visibility = Visibility.Visible;
+            GreetingIndex.Text = $"{_greetingIndex + 1}/{_greetings.Count}";
+            GreetingUp.IsEnabled = _greetingIndex > 0;
+            GreetingDown.IsEnabled = _greetingIndex < _greetings.Count - 1;
+        }
+        else
+        {
+            GreetingNav.Visibility = Visibility.Collapsed;
+            Editor.Text = FieldModel.ValueText(_doc, f);
+        }
+        Editor.IsReadOnly = false;
+        Editor.Focus();
+    }
+
+    private JsonArray GetGreetingArray(FieldDef f)
+    {
+        var real = f.Key == "Alternate Greetings" ? "alternate_greetings" : "group_only_greetings";
+        return _doc!.Data[real] as JsonArray ?? new JsonArray();
+    }
+
+    private bool CommitCurrentField()
+    {
+        if (_doc is null || _currentField is null) return true;
+        var f = _currentField;
+        try
+        {
+            if (_greetingMode)
+            {
+                var real = f.Key == "Alternate Greetings" ? "alternate_greetings" : "group_only_greetings";
+                var arr = _doc.Data[real] as JsonArray ?? new JsonArray();
+                // keep list size stable; replace edited slot
+                while (arr.Count < _greetings.Count) arr.Add("");
+                arr[_greetingIndex] = Editor.Text;
+                _greetings = arr.Select(n => CardDocument.Text(n)).ToList();
+                _doc.Data[real] = arr;
+            }
+            else
+            {
+                FieldModel.SetValue(_doc, f, Editor.Text);
+            }
+            NameLabel.Text = _doc.DisplayName;
+            return true;
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(this, $"Field '{f.Label}' could not be applied:\n{ex.Message}",
+                "Invalid content", MessageBoxButton.OK, MessageBoxImage.Warning);
+            return false;
+        }
+    }
+
+    private void UpdateInfoBar(FieldDef f)
+    {
+        InfoTitle.Text = f.Label;
+        InfoBody.Text = f.Info;
+        var text = Editor.Text;
+        InfoStats.Text = $"{text.Length:N0} chars  ·  ~{FieldModel.EstimateTokens(text):N0} tokens (estimate)";
+    }
+
+    // ================= Greeting navigator =================
+
+    private void GreetingUp_Click(object sender, RoutedEventArgs e) => CycleGreeting(-1);
+    private void GreetingDown_Click(object sender, RoutedEventArgs e) => CycleGreeting(+1);
+
+    private void CycleGreeting(int delta)
+    {
+        if (!_greetingMode || _currentField is null) return;
+        if (!CommitCurrentField()) return;
+        var next = _greetingIndex + delta;
+        if (next < 0 || next >= _greetings.Count) return;
+        _greetingIndex = next;
+        LoadFieldIntoEditor(_currentField);
+    }
+
+    // ================= Rename dialog =================
+
+    private void RenameDialog()
+    {
+        if (_doc is null) return;
+        var dlg = new Window
+        {
+            Title = "Rename character",
+            Width = 420, Height = 170,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            Owner = this,
+            ResizeMode = ResizeMode.NoResize,
+            Background = System.Windows.Media.Brushes.White,
+        };
+        var panel = new StackPanel { Margin = new Thickness(14) };
+        panel.Children.Add(new TextBlock { Text = "Character name (used for {{char}} substitution):" });
+        var box = new TextBox
+        {
+            Text = CardDocument.Text(_doc.Data["name"]),
+            Margin = new Thickness(0, 8, 0, 12),
+            FontSize = 14,
+            Padding = new Thickness(4),
+        };
+        panel.Children.Add(box);
+        var buttons = new StackPanel
+        {
+            Orientation = System.Windows.Controls.Orientation.Horizontal,
+            HorizontalAlignment = HorizontalAlignment.Right,
+        };
+        var ok = new Button { Content = "OK", Width = 80, IsDefault = true, Margin = new Thickness(0, 0, 8, 0) };
+        var cancel = new Button { Content = "Cancel", Width = 80, IsCancel = true };
+        buttons.Children.Add(ok);
+        buttons.Children.Add(cancel);
+        panel.Children.Add(buttons);
+        dlg.Content = panel;
+
+        ok.Click += (_, _) =>
+        {
+            _doc.Data["name"] = box.Text;
+            NameLabel.Text = _doc.DisplayName;
+            MarkDirty();
+            dlg.Close();
+            // refresh any open Raw JSON view
+            if (_currentField?.Key == "Raw JSON") Editor.Text = FieldModel.ValueText(_doc, _currentField);
+        };
+        dlg.ShowDialog();
+    }
+
+    // ================= Edit menu =================
+
+    private void Undo_Click(object sender, RoutedEventArgs e) => Editor.Undo();
+    private void Redo_Click(object sender, RoutedEventArgs e) => Editor.Redo();
+    private void Cut_Click(object sender, RoutedEventArgs e) => Editor.Cut();
+    private void Copy_Click(object sender, RoutedEventArgs e) => Editor.Copy();
+    private void Paste_Click(object sender, RoutedEventArgs e) => Editor.Paste();
+    private void SelectAll_Click(object sender, RoutedEventArgs e) { Editor.SelectAll(); Editor.Focus(); }
+
+    private void Find_Click(object sender, RoutedEventArgs e)
+    {
+        if (_searchPanel is null) _searchPanel = SearchPanel.Install(Editor);
+        _searchPanel.Open();
+        Editor.Focus();
+    }
+
+    private void Replace_Click(object sender, RoutedEventArgs e) => ShowReplaceDialog(all: false);
+    private void ReplaceAll_Click(object sender, RoutedEventArgs e) => ShowReplaceDialog(all: true);
+
+    private void ShowReplaceDialog(bool all)
+    {
+        if (_doc is null) return;
+        var dlg = new Window
+        {
+            Title = all ? "Replace All" : "Replace",
+            Width = 430, Height = 210,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            Owner = this,
+            ResizeMode = ResizeMode.NoResize,
+            Background = System.Windows.Media.Brushes.White,
+        };
+        var panel = new StackPanel { Margin = new Thickness(14) };
+        panel.Children.Add(new TextBlock { Text = "Find:" });
+        var findBox = new TextBox { Margin = new Thickness(0, 4, 0, 10), FontSize = 13, Padding = new Thickness(4) };
+        findBox.Text = Editor.SelectedText;
+        panel.Children.Add(findBox);
+        panel.Children.Add(new TextBlock { Text = "Replace with:" });
+        var replBox = new TextBox { Margin = new Thickness(0, 4, 0, 12), FontSize = 13, Padding = new Thickness(4) };
+        panel.Children.Add(replBox);
+        var matchCase = new CheckBox { Content = "Match case", IsChecked = true, Margin = new Thickness(0, 0, 0, 12) };
+        panel.Children.Add(matchCase);
+
+        var buttons = new StackPanel
+        {
+            Orientation = System.Windows.Controls.Orientation.Horizontal,
+            HorizontalAlignment = HorizontalAlignment.Right,
+        };
+        var go = new Button { Content = all ? "Replace All" : "Replace next", Width = 110, IsDefault = true, Margin = new Thickness(0, 0, 8, 0) };
+        var cancel = new Button { Content = "Close", Width = 80, IsCancel = true };
+        buttons.Children.Add(go);
+        buttons.Children.Add(cancel);
+        panel.Children.Add(buttons);
+        dlg.Content = panel;
+
+        go.Click += (_, _) =>
+        {
+            var needle = findBox.Text;
+            if (string.IsNullOrEmpty(needle)) return;
+            int count;
+            if (all)
+                count = ReplaceAllOccurrences(needle, replBox.Text, matchCase.IsChecked == true);
+            else
+                count = ReplaceNextOccurrence(needle, replBox.Text, matchCase.IsChecked == true);
+            MarkDirty();
+            StatusText.Text = count > 0
+                ? $"Replaced {count} occurrence(s) of \"{needle}\""
+                : $"No matches for \"{needle}\"";
+            UpdateInfoBar(_currentField ?? FieldModel.Fields[0]);
+        };
+        dlg.ShowDialog();
+        findBox.Focus(); findBox.SelectAll();
+    }
+
+    private int ReplaceNextOccurrence(string needle, string replacement, bool matchCase)
+    {
+        var doc = Editor.Document;
+        var text = doc.Text;
+        var cmp = matchCase ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase;
+        // start searching after current caret
+        int start = Math.Max(0, Editor.CaretOffset);
+        int idx = text.IndexOf(needle, start, cmp);
+        if (idx < 0) idx = text.IndexOf(needle, 0, cmp); // wrap
+        if (idx < 0) return 0;
+        doc.Replace(idx, needle.Length, replacement);
+        Editor.CaretOffset = idx + replacement.Length;
+        return 1;
+    }
+
+    private int ReplaceAllOccurrences(string needle, string replacement, bool matchCase)
+    {
+        var doc = Editor.Document;
+        var text = doc.Text;
+        var cmp = matchCase ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase;
+        int count = 0, idx = 0;
+        while ((idx = text.IndexOf(needle, idx, cmp)) >= 0)
+        {
+            doc.Replace(idx, needle.Length, replacement);
+            // offsets shift by replacement length difference
+            idx += replacement.Length;
+            count++;
+            // rebuild text view for next search (doc.Text reflects change)
+            text = doc.Text;
+        }
+        return count;
+    }
+
+    // ================= Card menu =================
+
+    private void NewV2_Click(object sender, RoutedEventArgs e) => ConvertTo(v2: true);
+    private void NewV3_Click(object sender, RoutedEventArgs e) => ConvertTo(v2: false);
+    private void ConvertV2_Click(object sender, RoutedEventArgs e) => ConvertTo(v2: true);
+    private void ConvertV3_Click(object sender, RoutedEventArgs e) => ConvertTo(v2: false);
+
+    private void ConvertTo(bool v2)
+    {
+        if (_doc is null) return;
+        if (!CommitCurrentField()) return;
+        try
+        {
+            var data = _doc.Data;
+            if (v2)
+            {
+                if (_doc.IsV3)
+                {
+                    // stash v3-only fields under extensions.ccv3, retarget spec
+                    var v3only = new[] { "assets", "nickname", "creator_notes_multilingual", "source",
+                                         "group_only_greetings", "creation_date", "modification_date" };
+                    var stash = new JsonObject();
+                    foreach (var k in v3only)
+                        if (data[k] is not null) { stash[k] = data[k]!.DeepClone(); data[k] = null; }
+                    if (stash.Count > 0)
+                    {
+                        data["extensions"] ??= new JsonObject();
+                        ((JsonObject)data["extensions"])["ccv3"] = stash;
+                    }
+                }
+                _doc.Root["spec"] = "chara_card_v2";
+                _doc.Root["spec_version"] = "2.0";
+            }
+            else
+            {
+                // restore stashed v3 fields if present
+                if (_doc.Data["extensions"] is JsonObject ext && ext["ccv3"] is JsonObject stash)
+                {
+                    foreach (var kv in stash)
+                        if (kv.Value is not null) _doc.Data[kv.Key] = kv.Value!.DeepClone();
+                    ext.Remove("ccv3");
+                }
+                if (_doc.Data["group_only_greetings"] is null) _doc.Data["group_only_greetings"] = new JsonArray();
+                _doc.Root["spec"] = "chara_card_v3";
+                _doc.Root["spec_version"] = "3.0";
+            }
+            RebuildAfterConversion();
+            StatusText.Text = $"Converted to {(v2 ? "v2" : "v3")} (unsaved — use Save or Export As)";
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(this, $"Conversion failed:\n{ex.Message}", "Convert failed",
+                MessageBoxButton.OK, MessageBoxImage.Error);
+        }
+    }
+
+    private void RebuildAfterConversion()
+    {
+        if (_doc is null) return;
+        SpecLabel.Text = $"{_doc.Spec}  v{_doc.SpecVersion}";
+        BuildFieldButtons();
+        SelectField(_currentField is { Key: var k } && FieldModel.Fields.Any(x => x.Key == k)
+            ? FieldModel.Fields.First(x => x.Key == k)
+            : null);
+        UpdateStatus();
+    }
+
+    private void Revalidate_Click(object sender, RoutedEventArgs e)
+    {
+        if (_doc is null) { StatusText.Text = "Nothing loaded."; return; }
+        if (!CommitCurrentField()) return;
+        var issues = ValidateCard(_doc);
+        if (issues.Count == 0)
+            StatusText.Text = "Validation passed — no issues found.";
+        else
+            StatusText.Text = $"Validation: {issues.Count} issue(s) — " + string.Join("; ", issues.Take(3)) +
+                              (issues.Count > 3 ? " …" : "");
+    }
+
+    private static List<string> ValidateCard(CardDocument doc)
+    {
+        var issues = new List<string>();
+        var data = doc.Data;
+        if (doc.Root["spec"] is null) issues.Add("missing 'spec' (flat v1 card)");
+        if (doc.IsV3)
+        {
+            if (data["group_only_greetings"] is not JsonArray)
+                issues.Add("v3 requires group_only_greetings array");
+            if (data["source"] is not null and not JsonArray)
+                issues.Add("source must be an array");
+        }
+        if (data["name"] is null) issues.Add("no name");
+        var psi = CardDocument.Text(data["post_history_instructions"]);
+        if (!string.IsNullOrEmpty(psi) && !psi.Contains("{{original}}", StringComparison.OrdinalIgnoreCase))
+            issues.Add("post_history_instructions lacks {{original}}");
+        var sp = CardDocument.Text(data["system_prompt"]);
+        if (!string.IsNullOrEmpty(sp) && !sp.Contains("{{original}}", StringComparison.OrdinalIgnoreCase))
+            issues.Add("system_prompt lacks {{original}}");
+        return issues;
+    }
+
+    private void About_Click(object sender, RoutedEventArgs e) =>
+        MessageBox.Show(this,
+            "Character Card Editor\n\n" +
+            "Edits TavernCardV2 / CharacterCardV3 PNG, CHARX and JSON cards.\n" +
+            "All changes apply on Save. PNG image data and unknown chunks are preserved.\n\n" +
+            "Specs:\n" +
+            "  github.com/malfoyslastname/character-card-spec-v2\n" +
+            "  github.com/kwaroran/character-card-spec-v3",
+            "About", MessageBoxButton.OK, MessageBoxImage.Information);
+
+    // ================= Window events =================
+
+    protected override void OnClosing(System.ComponentModel.CancelEventArgs e)
+    {
+        if (_dirty && _doc is not null)
+        {
+            var r = MessageBox.Show(this, "You have unsaved changes. Save before closing?",
+                "Unsaved changes", MessageBoxButton.YesNoCancel, MessageBoxImage.Question);
+            if (r == MessageBoxResult.Cancel) { e.Cancel = true; return; }
+            if (r == MessageBoxResult.Yes) SaveCard();
+        }
+        base.OnClosing(e);
+    }
+
+    protected override void OnKeyDown(System.Windows.Input.KeyEventArgs e)
+    {
+        // Ctrl+O / Ctrl+S / Ctrl+Shift+S handled here; AvalonEdit owns the rest.
+        if (e.Key == System.Windows.Input.Key.O && (Keyboard.Modifiers & ModifierKeys.Control) != 0)
+        { OpenCard(); e.Handled = true; }
+        else if (e.Key == System.Windows.Input.Key.S && (Keyboard.Modifiers & ModifierKeys.Control) != 0 &&
+                 (Keyboard.Modifiers & ModifierKeys.Shift) == 0)
+        { SaveCard(); e.Handled = true; }
+        else if (e.Key == System.Windows.Input.Key.S && (Keyboard.Modifiers & ModifierKeys.Control) != 0 &&
+                 (Keyboard.Modifiers & ModifierKeys.Shift) != 0)
+        { ExportCard_Click(this, new RoutedEventArgs()); e.Handled = true; }
+        else if (e.Key == System.Windows.Input.Key.F && (Keyboard.Modifiers & ModifierKeys.Control) != 0)
+        { Find_Click(this, new RoutedEventArgs()); e.Handled = true; }
+        else if (e.Key == System.Windows.Input.Key.H && (Keyboard.Modifiers & ModifierKeys.Control) != 0)
+        { Replace_Click(this, new RoutedEventArgs()); e.Handled = true; }
+        base.OnKeyDown(e);
+    }
+}
