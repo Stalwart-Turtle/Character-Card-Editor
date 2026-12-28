@@ -73,6 +73,12 @@
                           ToolTip="Discard unsaved changes to the selected field"/>
             </MenuItem>
             <MenuItem Header="_Card">
+                <MenuItem x:Name="EditModeItem" Header="_Edit Mode" IsCheckable="True" IsChecked="True"
+                          Click="EditMode_Click"/>
+                <MenuItem x:Name="ExtractionModeItem" Header="_Extraction Mode" IsCheckable="True"
+                          Click="ExtractionMode_Click"
+                          ToolTip="Browse media linked from the card's messages"/>
+                <Separator/>
                 <MenuItem Header="_New v2 from current" Click="NewV2_Click"/>
                 <MenuItem Header="_New v3 from current" Click="NewV3_Click"/>
                 <MenuItem Header="_Convert to v2 (strip v3 fields)" Click="ConvertV2_Click"/>
@@ -112,13 +118,20 @@
                     <TextBlock x:Name="NameLabel" Text="" Margin="4,0,0,6" Foreground="#FFCCCCCC"/>
                 </StackPanel>
 
-                <ScrollViewer VerticalScrollBarVisibility="Auto">
-                    <StackPanel x:Name="FieldButtons"/>
-                </ScrollViewer>
+                <Grid>
+                    <ScrollViewer x:Name="FieldButtonsArea" VerticalScrollBarVisibility="Auto">
+                        <StackPanel x:Name="FieldButtons"/>
+                    </ScrollViewer>
+                    <StackPanel x:Name="ExtractionButtons" Visibility="Collapsed">
+                        <Button Style="{StaticResource FieldButton}" Content="Message Media Extraction"
+                                Click="ExtractMedia_Click"
+                                ToolTip="Scan First Message and every Alternate Greeting for linked media (images incl. animated, video, audio)"/>
+                    </StackPanel>
+                </Grid>
             </DockPanel>
 
             <!-- Right: info bar + greeting nav + editor -->
-            <DockPanel Grid.Column="1">
+            <DockPanel x:Name="EditPane" Grid.Column="1">
                 <!-- Info bar -->
                 <Border DockPanel.Dock="Top" Background="#FF2B2D31" BorderBrush="#FF3C3F44"
                         BorderThickness="1" CornerRadius="4" Padding="8,6" Margin="0,0,0,4">
@@ -169,6 +182,17 @@
                     <wv2:WebView2 x:Name="HtmlWeb" Visibility="Collapsed"/>
                 </Grid>
             </DockPanel>
+
+            <!-- Right (Extraction mode): media gallery -->
+            <Grid x:Name="ExtractionPane" Grid.Column="1" Visibility="Collapsed">
+                <TextBlock x:Name="ExtractionNote" Text=""
+                           HorizontalAlignment="Center" VerticalAlignment="Center"
+                           Foreground="#FF808080" FontSize="15" TextWrapping="Wrap" Margin="24"/>
+                <TextBlock x:Name="MediaList" Visibility="Collapsed" TextWrapping="Wrap"
+                           Foreground="#FFC9CCD1" Margin="12" VerticalAlignment="Top"
+                           FontFamily="Consolas" FontSize="12"/>
+                <wv2:WebView2 x:Name="MediaWeb" Visibility="Collapsed"/>
+            </Grid>
         </Grid>
     </DockPanel>
 </Window>

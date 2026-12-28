@@ -472,6 +472,99 @@ public partial class MainWindow : Window
         LoadFieldIntoEditor(_currentField);
     }
 
+    // ================= Extraction mode =================
+
+    private bool _extractionMode;
+    private bool _mediaWebReady;
+    private bool _mediaWebBroken;
+
+    private void EditMode_Click(object sender, RoutedEventArgs e) => SetMode(extraction: false);
+    private void ExtractionMode_Click(object sender, RoutedEventArgs e) => SetMode(extraction: true);
+
+    /// <summary>Swaps the left field buttons and the right pane between the normal
+    /// editing UI and the read-only media gallery.</summary>
+    private void SetMode(bool extraction)
+    {
+        _extractionMode = extraction;
+        EditModeItem.IsChecked = !extraction;
+        ExtractionModeItem.IsChecked = extraction;
+        FieldButtonsArea.Visibility = extraction ? Visibility.Collapsed : Visibility.Visible;
+        ExtractionButtons.Visibility = extraction ? Visibility.Visible : Visibility.Collapsed;
+        EditPane.Visibility = extraction ? Visibility.Collapsed : Visibility.Visible;
+        ExtractionPane.Visibility = extraction ? Visibility.Visible : Visibility.Collapsed;
+        if (extraction)
+        {
+            MediaWeb.Visibility = Visibility.Collapsed;
+            MediaList.Visibility = Visibility.Collapsed;
+            ExtractionNote.Text = _doc is null
+                ? "Open a card first (File → Open)."
+                : "Press 'Message Media Extraction' to scan the First Message and every " +
+                  "Alternate Greeting for linked media.";
+            ExtractionNote.Visibility = Visibility.Visible;
+        }
+    }
+
+    private async void ExtractMedia_Click(object sender, RoutedEventArgs e)
+    {
+        if (_doc is null) { StatusText.Text = "Open a card first (File → Open)."; return; }
+
+        // Messages in designation order: First Message = 01, then each Alternate Greeting.
+        var messages = new List<string> { CardDocument.Text(_doc.Data["first_mes"]) };
+        if (_doc.Data["alternate_greetings"] is JsonArray alt)
+            messages.AddRange(alt.Select(n => CardDocument.Text(n)));
+
+        var items = MediaScanner.Scan(messages);
+        StatusText.Text = items.Count == 0
+            ? "No linked media found in First Message / Alternate Greetings."
+            : $"{items.Count} media item(s) found in {messages.Count} message(s).";
+
+        if (items.Count == 0)
+        {
+            ExtractionNote.Text = "No media found";
+            ExtractionNote.Visibility = Visibility.Visible;
+            MediaList.Visibility = Visibility.Collapsed;
+            MediaWeb.Visibility = Visibility.Collapsed;
+            return;
+        }
+
+        ExtractionNote.Visibility = Visibility.Collapsed;
+        await EnsureMediaWebAsync();
+        if (_mediaWebBroken)
+        {
+            // No WebView2 runtime: at least list what was found.
+            MediaList.Text = string.Join("\n", items.Select(i => $"{i.Designation}  [{i.Kind}]  {i.Url}"));
+            MediaList.Visibility = Visibility.Visible;
+            MediaWeb.Visibility = Visibility.Collapsed;
+            return;
+        }
+        MediaList.Visibility = Visibility.Collapsed;
+        MediaWeb.Visibility = Visibility.Visible;
+        MediaWeb.NavigateToString(MediaScanner.BuildGalleryPage(items));
+    }
+
+    private async Task EnsureMediaWebAsync()
+    {
+        if (_mediaWebReady || _mediaWebBroken) return;
+        try
+        {
+            var userData = Path.Combine(Path.GetTempPath(), "CharacterCardEditor.WebView2Media",
+                $"{Environment.ProcessId}_{Guid.NewGuid():N}"[..20]);
+            var env = await CoreWebView2Environment.CreateAsync(null, userData);
+            var init = MediaWeb.EnsureCoreWebView2Async(env);
+            var done = await Task.WhenAny(init, Task.Delay(TimeSpan.FromSeconds(10)));
+            if (done != init)
+                throw new TimeoutException("WebView2 did not start within 10 seconds");
+            await init; // propagate real errors
+            MediaWeb.CoreWebView2.Settings.AreDevToolsEnabled = false;
+            _mediaWebReady = true;
+        }
+        catch (Exception ex)
+        {
+            _mediaWebBroken = true;
+            StatusText.Text = $"WebView2 unavailable ({ex.Message.Split('\n')[0]}) — media listed as links.";
+        }
+    }
+
     // ================= Rename dialog =================
 
     private void RenameDialog()

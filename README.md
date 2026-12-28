@@ -19,6 +19,14 @@ Built with **.NET 8 / WPF** and [AvalonEdit](https://github.com/icsharpcode/Aval
   Lorebook, dates, Extensions, and more.
 - **Info bar** above the editor explains each field and shows character/token
   estimates so you can see what costs prompt space.
+- **Extraction mode** (Card menu): swaps the field buttons for a
+  **Message Media Extraction** view. It scans the First Message and every
+  Alternate Greeting for linked media (markdown images, `<img>` tags, and
+  http(s) links to image/video/audio files), numbers them `01-01`, `01-02`,
+  `02-01`, … and shows a read-only gallery: square letterboxed tiles (3 per
+  row at default window size, more when wider), animated images animate,
+  videos show their first frame with a play overlay, audio shows a music
+  note. Nothing is downloaded or modified — display only, for now.
 - **Rendered previews** (read-only) in the info bar toggle:
   - *First Message / Alternate Greetings / Group-Only Greetings* get an
     **Edit / Display** toggle. Display renders the message the way
