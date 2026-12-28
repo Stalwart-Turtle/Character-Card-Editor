@@ -311,24 +311,30 @@ public static class CardFile
         var t = Encoding.ASCII.GetBytes(type);
         s.Write(t);
         s.Write(body);
-        Span<byte> crcBuf = stackalloc byte[t.Length + body.Length];
-        t.CopyTo(crcBuf);
-        body.CopyTo(crcBuf[t.Length..]);
+        // CRC over type+body computed in two seeded passes — never buffer the
+        // whole body on the stack (multi-MB IDAT chunks overflow the thread stack).
         Span<byte> crc = stackalloc byte[4];
-        BinaryPrimitives.WriteInt32BigEndian(crc, (int)Crc32(crcBuf));
+        uint internalCrc = Crc32Core(t, 0xFFFFFFFF);
+        internalCrc = Crc32Core(body, internalCrc);
+        BinaryPrimitives.WriteInt32BigEndian(crc, (int)(~internalCrc));
         s.Write(crc);
     }
 
-    private static uint Crc32(ReadOnlySpan<byte> data)
+    /// <summary>
+    /// Raw CRC-32 state over <paramref name="data"/>. Pass 0xFFFFFFFF to start a fresh
+    /// computation, or the previous result to continue across the next byte run
+    /// (type bytes, then body bytes) without copying it into one buffer.
+    /// </summary>
+    private static uint Crc32Core(ReadOnlySpan<byte> data, uint state)
     {
-        uint crc = 0xFFFFFFFF;
+        var crc = state;
         foreach (var b in data)
         {
             crc ^= b;
             for (var i = 0; i < 8; i++)
                 crc = (crc & 1) != 0 ? (crc >> 1) ^ 0xEDB88320 : crc >> 1;
         }
-        return ~crc;
+        return crc;
     }
 
     public static string? ExtractKeyword(byte[] textBody)
