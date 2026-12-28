@@ -3,6 +3,7 @@ using System.Text.Json.Nodes;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using ICSharpCode.AvalonEdit.Search;
 using Microsoft.Win32;
@@ -17,6 +18,7 @@ public partial class MainWindow : Window
     private SearchPanel? _searchPanel;
     private bool _dirty;
     private bool _suppressDirty; // true while we set editor text programmatically
+    private bool _htmlMode;      // Creator Notes pane showing rendered HTML
 
     // Greeting navigation state (for Alternate Greetings / Group-Only Greetings)
     private List<string> _greetings = new();
@@ -257,6 +259,9 @@ public partial class MainWindow : Window
             Editor.Text = FieldModel.ValueText(_doc, f);
         }
         Editor.IsReadOnly = false;
+        HtmlToggle.Visibility = f.Key == "Creator Notes" ? Visibility.Visible : Visibility.Collapsed;
+        _htmlMode = false;
+        ApplyHtmlMode();
         Editor.Focus();
         }
         finally { _suppressDirty = false; }
@@ -316,6 +321,48 @@ public partial class MainWindow : Window
         InfoBody.Text = f.Info;
         var text = Editor.Text;
         InfoStats.Text = $"{text.Length:N0} chars  ·  ~{FieldModel.EstimateTokens(text):N0} tokens (estimate)";
+    }
+
+    // ================= Creator Notes: Plain Text / HTML toggle =================
+
+    private void HtmlPlain_Click(object sender, RoutedEventArgs e)
+    {
+        _htmlMode = false;
+        ApplyHtmlMode();
+    }
+
+    private void HtmlRendered_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            HtmlViewer.Document = MiniHtml.ToFlowDocument(Editor.Text, 13,
+                new SolidColorBrush(Color.FromRgb(0xDD, 0xDD, 0xDD)));
+            _htmlMode = true;
+        }
+        catch (Exception ex)
+        {
+            StatusText.Text = $"HTML render failed: {ex.Message}";
+            _htmlMode = false;
+        }
+        ApplyHtmlMode();
+    }
+
+    private void ApplyHtmlMode()
+    {
+        Editor.Visibility = _htmlMode ? Visibility.Collapsed : Visibility.Visible;
+        HtmlViewer.Visibility = _htmlMode ? Visibility.Visible : Visibility.Collapsed;
+
+        var activeBg = new SolidColorBrush(Color.FromRgb(0x44, 0x48, 0x52));
+        var idleBg = new SolidColorBrush(Colors.Transparent);
+        var activeFg = new SolidColorBrush(Color.FromRgb(0xDC, 0xDC, 0xAA));
+        var idleFg = new SolidColorBrush(Color.FromRgb(0xCC, 0xCC, 0xCC));
+
+        HtmlPlainBtn.Background = _htmlMode ? idleBg : activeBg;
+        HtmlPlainBtn.Foreground = _htmlMode ? idleFg : activeFg;
+        HtmlPlainBtn.FontWeight = _htmlMode ? FontWeights.Normal : FontWeights.SemiBold;
+        HtmlRenderedBtn.Background = _htmlMode ? activeBg : idleBg;
+        HtmlRenderedBtn.Foreground = _htmlMode ? activeFg : idleFg;
+        HtmlRenderedBtn.FontWeight = _htmlMode ? FontWeights.SemiBold : FontWeights.Normal;
     }
 
     // ================= Greeting navigator =================

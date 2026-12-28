@@ -126,6 +126,16 @@
                         <TextBlock x:Name="InfoBody" Text="Select a field on the left, or open a card first."
                                    TextWrapping="Wrap" Foreground="#FFBBBBBB" Margin="0,2,0,0"/>
                         <TextBlock x:Name="InfoStats" Text="" Foreground="#FF808080" Margin="0,2,0,0"/>
+                        <StackPanel x:Name="HtmlToggle" Orientation="Horizontal" Visibility="Collapsed" Margin="0,6,0,0">
+                            <Button x:Name="HtmlPlainBtn" Content="Plain Text" Padding="12,3"
+                                    Background="#FF444852" Foreground="#FFDCDCAA" FontWeight="SemiBold"
+                                    BorderBrush="#FF586070" BorderThickness="1" Click="HtmlPlain_Click"
+                                    ToolTip="Show the raw field text (editable)"/>
+                            <Button x:Name="HtmlRenderedBtn" Content="HTML" Padding="12,3" Margin="6,0,0,0"
+                                    Background="Transparent" Foreground="#FFCCCCCC"
+                                    BorderBrush="#FF3C3F44" BorderThickness="1" Click="HtmlRendered_Click"
+                                    ToolTip="Render this field's HTML (read-only preview)"/>
+                        </StackPanel>
                     </StackPanel>
                 </Border>
 
@@ -144,13 +154,18 @@
                     </StackPanel>
                 </Border>
 
-                <avalonedit:TextEditor x:Name="Editor"
-                                       DockPanel.Dock="Top"
-                                       ShowLineNumbers="True"
-                                       WordWrap="True"
-                                       FontFamily="Consolas" FontSize="13"
-                                       Background="#FF141517" Foreground="#FFDDDDDD"
-                                       IsReadOnly="True"/>
+                <Grid>
+                    <avalonedit:TextEditor x:Name="Editor"
+                                           ShowLineNumbers="True"
+                                           WordWrap="True"
+                                           FontFamily="Consolas" FontSize="13"
+                                           Background="#FF141517" Foreground="#FFDDDDDD"
+                                           IsReadOnly="True"/>
+                    <FlowDocumentScrollViewer x:Name="HtmlViewer" Visibility="Collapsed"
+                                              Background="#FF141517"
+                                              VerticalScrollBarVisibility="Auto"
+                                              HorizontalScrollBarVisibility="Auto"/>
+                </Grid>
             </DockPanel>
         </Grid>
     </DockPanel>
