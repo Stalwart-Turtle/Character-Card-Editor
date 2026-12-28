@@ -1,0 +1,144 @@
+using System.IO;
+using System.Reflection;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+
+namespace CharacterCardEditor;
+
+/// <summary>
+/// Builds a read-only preview page that renders message text (First Message,
+/// greetings) the way SillyTavern does: macros substituted, then the same
+/// Showdown converter with the same options ST configures in
+/// public/script.js (reloadMarkdownProcessor), inside a WebView2.
+/// showdown.min.js 2.1.0 is vendored from ST's node_modules (MIT, see
+/// Assets/showdown-LICENSE.txt) so the markdown behaviour matches exactly.
+/// </summary>
+public static class STRenderer
+{
+    private static string? _showdownJs;
+
+    public static string ShowdownJs
+    {
+        get
+        {
+            if (_showdownJs is not null) return _showdownJs;
+            var asm = Assembly.GetExecutingAssembly();
+            var name = asm.GetManifestResourceNames()
+                .First(n => n.EndsWith("showdown.min.js", StringComparison.OrdinalIgnoreCase));
+            using var stream = asm.GetManifestResourceStream(name);
+            using var reader = new StreamReader(stream);
+            return _showdownJs = reader.ReadToEnd();
+        }
+    }
+
+    /// <summary>
+    /// Substitutes the macros a card preview can meaningfully resolve:
+    /// {{char}}/&lt;char&gt;/&lt;bot&gt;, {{user}}/&lt;user&gt;, and the
+    /// Character Card Spec curly-brace set (random, pick, roll, reverse,
+    /// //, comment, hidden_key). Case-insensitive, per spec.
+    /// </summary>
+    public static string SubstituteMacros(string text, string charName, string userName)
+    {
+        text = Regex.Replace(text, @"\{\{\s*char\s*\}\}|<char>|<bot>",
+            charName.Replace("$", "$$"), RegexOptions.IgnoreCase);
+        text = Regex.Replace(text, @"\{\{\s*user\s*\}\}|<user>",
+            userName.Replace("$", "$$"), RegexOptions.IgnoreCase);
+
+        text = Regex.Replace(text, @"\{\{\s*(?:random|pick)\s*:\s*([^}]*)\}\}",
+            m => { var opts = SplitArgs(m.Groups[1].Value); return opts[Random.Shared.Next(opts.Count)]; },
+            RegexOptions.IgnoreCase);
+        text = Regex.Replace(text, @"\{\{\s*roll\s*:\s*(?:d)?(\d+)\s*\}\}",
+            m => { var n = Math.Max(1, int.Parse(m.Groups[1].Value)); return Random.Shared.Next(1, n + 1).ToString(); },
+            RegexOptions.IgnoreCase);
+        text = Regex.Replace(text, @"\{\{\s*reverse\s*:\s*([^}]*)\}\}",
+            m => new string(m.Groups[1].Value.Reverse().ToArray()), RegexOptions.IgnoreCase);
+        text = Regex.Replace(text, @"\{\{\s*//[^}]*\}\}", "", RegexOptions.IgnoreCase);
+        text = Regex.Replace(text, @"\{\{\s*(?:comment|hidden_key)\s*:[^}]*\}\}", "", RegexOptions.IgnoreCase);
+        return text;
+    }
+
+    /// <summary>Comma-split with backslash-escaped commas honoured (spec CBS).</summary>
+    private static List<string> SplitArgs(string raw)
+    {
+        var parts = Regex.Split(raw, @"(?<!\\),").Select(s => s.Replace(@"\,", ",")).ToList();
+        return parts.Count == 0 ? [""] : parts;
+    }
+
+    /// <summary>
+    /// Full self-contained HTML document: ST-style dark chat styling plus the
+    /// vendored Showdown run. Raw &lt;script&gt; blocks are stripped from the
+    /// card text first (ST sanitizes with DOMPurify; we simply never run it).
+    /// </summary>
+    public static string BuildPage(string rawText, string charName)
+    {
+        var md = SubstituteMacros(rawText, charName, "User");
+        md = Regex.Replace(md, @"<script[^>]*>[\s\S]*?</script>", "", RegexOptions.IgnoreCase);
+        var jsText = JsonSerializer.Serialize(md);
+
+        return $$"""
+            <!DOCTYPE html>
+            <html>
+            <head>
+            <meta charset="utf-8">
+            <style>
+              body { background:#1E1F22; color:#DDDDDD; margin:0;
+                     font-family:'Segoe UI', system-ui, sans-serif; font-size:15px; line-height:1.55; }
+              #mes_text { padding:14px 18px; max-width:980px; word-wrap:break-word; }
+              #mes_text a { color:#7DA7F9; }
+              #mes_text code { background:#141517; padding:2px 5px; border-radius:4px;
+                               font-family:Consolas, monospace; font-size:0.92em; }
+              #mes_text pre { background:#141517; padding:10px 12px; border-radius:6px; overflow:auto; }
+              #mes_text pre code { background:transparent; padding:0; }
+              #mes_text table { border-collapse:collapse; margin:6px 0; }
+              #mes_text th, #mes_text td { border:1px solid #55585E; padding:4px 10px; }
+              #mes_text blockquote { border-left:3px solid #55585E; margin:6px 0; padding:2px 12px; color:#A9ACB1; }
+              #mes_text img { max-width:100%; border-radius:6px; }
+              #mes_text q { font-style:italic; color:#C8CBD1; }
+              #mes_text h1, #mes_text h2, #mes_text h3 { border-bottom:1px solid #3C3F44; padding-bottom:4px; }
+              #mes_text del { color:#8A8D91; }
+            </style>
+            </head>
+            <body>
+            <div id="mes_text"></div>
+            <script>
+            {{ShowdownJs}}
+            </script>
+            <script>
+            (function () {
+              var text = {{jsText}};
+              // Mirror SillyTavern's pre-conversion: quoted text becomes <q>,
+              // code/style spans are protected from the quote regex (script.js).
+              text = text.replace(
+                /<style>[\s\S]*?<\/style>|```[\s\S]*?```|~~~[\s\S]*?~~~|``[\s\S]*?``|`[^`]*`|(".*?")|(\u201C.*?\u201D)|(\u00AB.*?\u00BB)|(\u300C.*?\u300D)|(\u300E.*?\u300F)|(\uFF02.*?\uFF02)/gim,
+                function (match, p1, p2, p3, p4, p5, p6) {
+                  if (p1) return '<q>"' + p1.slice(1, -1) + '"</q>';
+                  if (p2) return '<q>\u201C' + p2.slice(1, -1) + '\u201D</q>';
+                  if (p3) return '<q>\u00AB' + p3.slice(1, -1) + '\u00BB</q>';
+                  if (p4) return '<q>\u300C' + p4.slice(1, -1) + '\u300D</q>';
+                  if (p5) return '<q>\u300E' + p5.slice(1, -1) + '\u300F</q>';
+                  if (p6) return '<q>\uFF02' + p6.slice(1, -1) + '\uFF02</q>';
+                  return match;
+                });
+              // Same options as SillyTavern reloadMarkdownProcessor().
+              var converter = new showdown.Converter({
+                emoji: true,
+                literalMidWordUnderscores: true,
+                parseImgDimensions: true,
+                tables: true,
+                underline: true,
+                simpleLineBreaks: true,
+                strikethrough: true,
+                disableForced4SpacesIndentedSublists: true
+              });
+              var html = converter.makeHtml(text);
+              html = html.replace(/<code(.*)>[\s\S]*?<\/code>/g, function (m) {
+                return m.replace(/&amp;/g, '&');
+              });
+              document.getElementById('mes_text').innerHTML = html.trim();
+            })();
+            </script>
+            </body>
+            </html>
+            """;
+    }
+}

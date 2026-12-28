@@ -262,7 +262,17 @@ public partial class MainWindow : Window
             Editor.Text = FieldModel.ValueText(_doc, f);
         }
         Editor.IsReadOnly = false;
-        HtmlToggle.Visibility = f.Key == "Creator Notes" ? Visibility.Visible : Visibility.Collapsed;
+        bool isNotes = f.Key == "Creator Notes";
+        bool isMessage = f.Key is "First Message" or "Alternate Greetings" or "Group-Only Greetings";
+        HtmlToggle.Visibility = (isNotes || isMessage) ? Visibility.Visible : Visibility.Collapsed;
+        HtmlPlainBtn.Content = isNotes ? "Plain Text" : "Edit";
+        HtmlRenderedBtn.Content = isNotes ? "HTML" : "Display";
+        HtmlPlainBtn.ToolTip = isNotes
+            ? "Show the raw field text (editable)"
+            : "Edit mode (default): plain markdown source";
+        HtmlRenderedBtn.ToolTip = isNotes
+            ? "Render this field's HTML (read-only preview)"
+            : "Preview how SillyTavern renders this message, images included (read-only)";
         _htmlMode = false;
         ApplyHtmlMode();
         Editor.Focus();
@@ -351,7 +361,10 @@ public partial class MainWindow : Window
         }
         try
         {
-            HtmlWeb.NavigateToString(WrapHtml(html));
+            string page = _currentField?.Key == "Creator Notes"
+                ? WrapHtml(html)
+                : STRenderer.BuildPage(html, _doc?.DisplayName ?? "Character");
+            HtmlWeb.NavigateToString(page);
         }
         catch (Exception ex)
         {
@@ -381,9 +394,16 @@ public partial class MainWindow : Window
         if (_webviewReady || _webviewBroken) return;
         try
         {
-            var userData = Path.Combine(Path.GetTempPath(), "CharacterCardEditor.WebView2");
+            // Per-launch user-data folder: orphaned msedgewebview2 child processes from
+            // a killed instance would otherwise hold a shared folder lock and hang init.
+            var userData = Path.Combine(Path.GetTempPath(), "CharacterCardEditor.WebView2",
+                $"{Environment.ProcessId}_{Guid.NewGuid():N}"[..20]);
             var env = await CoreWebView2Environment.CreateAsync(null, userData);
-            await HtmlWeb.EnsureCoreWebView2Async(env);
+            var init = HtmlWeb.EnsureCoreWebView2Async(env);
+            var done = await Task.WhenAny(init, Task.Delay(TimeSpan.FromSeconds(10)));
+            if (done != init)
+                throw new TimeoutException("WebView2 did not start within 10 seconds");
+            await init; // propagate real errors
             HtmlWeb.CoreWebView2.Settings.AreDevToolsEnabled = false;
             HtmlWeb.CoreWebView2.Settings.AreDefaultContextMenusEnabled = true;
             _webviewReady = true;

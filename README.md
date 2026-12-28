@@ -19,6 +19,17 @@ Built with **.NET 8 / WPF** and [AvalonEdit](https://github.com/icsharpcode/Aval
   Lorebook, dates, Extensions, and more.
 - **Info bar** above the editor explains each field and shows character/token
   estimates so you can see what costs prompt space.
+- **Rendered previews** (read-only) in the info bar toggle:
+  - *First Message / Alternate Greetings / Group-Only Greetings* get an
+    **Edit / Display** toggle. Display renders the message the way
+    SillyTavern does — macros substituted (`{{char}}`, `{{user}}`, the spec's
+    curly-brace set), markdown converted by the same Showdown build and
+    options SillyTavern uses (vendored `showdown.min.js` 2.1.0, MIT),
+    embedded images (`data:` URIs and URLs) shown, ST-style dark chat styling.
+  - *Creator Notes* gets a **Plain Text / HTML** toggle that renders the
+    field's HTML in the same engine (graphics and CSS animations included).
+  - Both fall back to a simplified read-only view if the WebView2 Evergreen
+    runtime is missing, and say so in the status bar.
 - **PNG preview** (top-left) with the spec version label underneath.
 - **Find / Replace / Replace All** (Ctrl+F, Ctrl+H) in the editing pane,
   plus full Undo/Redo/Cut/Copy/Paste/Select All.
@@ -51,6 +62,13 @@ Or File → Open (Ctrl+O). Drag-and-drop and file associations are on the roadma
 - [Character Card Spec v2](https://github.com/malfoyslastname/character-card-spec-v2) — TavernCardV2
 - [Character Card Spec v3](https://github.com/kwaroran/character-card-spec-v3) — CharacterCardV3,
   Lorebook, `@@` decorators, CHARX containers
+
+## Third-party components
+
+- `src/CharacterCardEditor/Assets/showdown.min.js` — Showdown 2.1.0 (MIT),
+  vendored from a SillyTavern installation so message previews match
+  SillyTavern's rendering exactly. License: `Assets/showdown-LICENSE.txt`.
+- AvalonEdit (MIT) and Microsoft.Web.WebView2 (MIT) via NuGet.
 
 ## Notes / known limits
 
