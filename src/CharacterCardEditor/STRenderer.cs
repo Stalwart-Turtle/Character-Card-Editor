@@ -93,7 +93,12 @@ public static class STRenderer
               #mes_text th, #mes_text td { border:1px solid #55585E; padding:4px 10px; }
               #mes_text blockquote { border-left:3px solid #55585E; margin:6px 0; padding:2px 12px; color:#A9ACB1; }
               #mes_text img { max-width:100%; border-radius:6px; }
-              #mes_text q { font-style:italic; color:#C8CBD1; }
+              /* Match SillyTavern style.css: quotes get a color only (never italic),
+                 and the browser's automatic <q> quotes are suppressed so the
+                 literal quotes from the text show exactly once (.mes q:before/after). */
+              #mes_text q { color:#C8CBD1; }
+              #mes_text q i, #mes_text q em { color:inherit; }
+              #mes_text q:before, #mes_text q:after { content:''; }
               #mes_text h1, #mes_text h2, #mes_text h3 { border-bottom:1px solid #3C3F44; padding-bottom:4px; }
               #mes_text del { color:#8A8D91; }
             </style>
