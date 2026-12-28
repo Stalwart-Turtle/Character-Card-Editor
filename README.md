@@ -54,6 +54,10 @@ Or File → Open (Ctrl+O). Drag-and-drop and file associations are on the roadma
 
 ## Notes / known limits
 
+- Creator Notes can be viewed as fully rendered HTML (graphics, CSS
+  animations) via WebView2/Edge; if the WebView2 Evergreen runtime is not
+  installed the app falls back to a simplified read-only render and says so
+  in the status bar.
 - The lorebook is edited as raw JSON (structure-validated on Revalidate).
 - Decorators (`@@depth` etc.) are preserved verbatim; the editor does not
   interpret them.

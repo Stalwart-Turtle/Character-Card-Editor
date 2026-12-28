@@ -6,6 +6,7 @@ using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using ICSharpCode.AvalonEdit.Search;
+using Microsoft.Web.WebView2.Core;
 using Microsoft.Win32;
 using CharacterCardEditor.Card;
 
@@ -19,6 +20,8 @@ public partial class MainWindow : Window
     private bool _dirty;
     private bool _suppressDirty; // true while we set editor text programmatically
     private bool _htmlMode;      // Creator Notes pane showing rendered HTML
+    private bool _webviewReady;  // WebView2 core initialised
+    private bool _webviewBroken; // WebView2 unavailable -> simplified render
 
     // Greeting navigation state (for Alternate Greetings / Group-Only Greetings)
     private List<string> _greetings = new();
@@ -331,26 +334,88 @@ public partial class MainWindow : Window
         ApplyHtmlMode();
     }
 
-    private void HtmlRendered_Click(object sender, RoutedEventArgs e)
+    private void HtmlRendered_Click(object sender, RoutedEventArgs e) => _ = ShowHtmlViewAsync();
+
+    /// <summary>Renders the current field text: full WebView2 when available,
+    /// simplified MiniHtml FlowDocument as fallback.</summary>
+    private async Task ShowHtmlViewAsync()
+    {
+        var html = Editor.Text;
+        _htmlMode = true;
+        ApplyHtmlMode();
+        await EnsureWebViewAsync();
+        if (_webviewBroken)
+        {
+            ShowMiniHtml(html);
+            return;
+        }
+        try
+        {
+            HtmlWeb.NavigateToString(WrapHtml(html));
+        }
+        catch (Exception ex)
+        {
+            StatusText.Text = $"WebView2 render failed: {ex.Message} — using simplified view.";
+            _webviewBroken = true;
+            ShowMiniHtml(html);
+        }
+        ApplyHtmlMode();
+    }
+
+    private void ShowMiniHtml(string html)
     {
         try
         {
-            HtmlViewer.Document = MiniHtml.ToFlowDocument(Editor.Text, 13,
+            HtmlViewer.Document = MiniHtml.ToFlowDocument(html, 13,
                 new SolidColorBrush(Color.FromRgb(0xDD, 0xDD, 0xDD)));
-            _htmlMode = true;
         }
         catch (Exception ex)
         {
             StatusText.Text = $"HTML render failed: {ex.Message}";
             _htmlMode = false;
         }
-        ApplyHtmlMode();
+    }
+
+    private async Task EnsureWebViewAsync()
+    {
+        if (_webviewReady || _webviewBroken) return;
+        try
+        {
+            var userData = Path.Combine(Path.GetTempPath(), "CharacterCardEditor.WebView2");
+            var env = await CoreWebView2Environment.CreateAsync(null, userData);
+            await HtmlWeb.EnsureCoreWebView2Async(env);
+            HtmlWeb.CoreWebView2.Settings.AreDevToolsEnabled = false;
+            HtmlWeb.CoreWebView2.Settings.AreDefaultContextMenusEnabled = true;
+            _webviewReady = true;
+        }
+        catch (Exception ex)
+        {
+            _webviewBroken = true;
+            StatusText.Text = $"WebView2 unavailable ({ex.Message.Split('\n')[0]}) — HTML shows a simplified render.";
+        }
+    }
+
+    /// <summary>Guarantees a UTF-8 document wrapper without breaking cards that ship their own &lt;html&gt;.</summary>
+    private static string WrapHtml(string html)
+    {
+        if (html.Contains("<meta charset", StringComparison.OrdinalIgnoreCase) ||
+            html.Contains("<meta http-equiv", StringComparison.OrdinalIgnoreCase))
+            return html;
+        if (html.Contains("<head>", StringComparison.OrdinalIgnoreCase))
+        {
+            int idx = html.IndexOf("<head>", StringComparison.OrdinalIgnoreCase);
+            return html.Insert(idx + "<head>".Length, "<meta charset=\"utf-8\">");
+        }
+        return "<!DOCTYPE html><html><head><meta charset=\"utf-8\"></head><body>" + html + "</body></html>";
     }
 
     private void ApplyHtmlMode()
     {
+        bool web = _htmlMode && !_webviewBroken;
+        bool mini = _htmlMode && _webviewBroken;
         Editor.Visibility = _htmlMode ? Visibility.Collapsed : Visibility.Visible;
-        HtmlViewer.Visibility = _htmlMode ? Visibility.Visible : Visibility.Collapsed;
+        HtmlViewer.Visibility = mini ? Visibility.Visible : Visibility.Collapsed;
+        HtmlWeb.Visibility = web ? Visibility.Visible : Visibility.Collapsed;
 
         var activeBg = new SolidColorBrush(Color.FromRgb(0x44, 0x48, 0x52));
         var idleBg = new SolidColorBrush(Colors.Transparent);
