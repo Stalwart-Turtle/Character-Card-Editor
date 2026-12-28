@@ -1,4 +1,5 @@
 using System.IO;
+using System.Net.Http;
 using System.Text.Json.Nodes;
 using System.Windows;
 using System.Windows.Controls;
@@ -477,6 +478,7 @@ public partial class MainWindow : Window
     private bool _extractionMode;
     private bool _mediaWebReady;
     private bool _mediaWebBroken;
+    private List<MediaScanner.Item> _scanItems = new(); // last scan, for Batch Save
 
     private void EditMode_Click(object sender, RoutedEventArgs e) => SetMode(extraction: false);
     private void ExtractionMode_Click(object sender, RoutedEventArgs e) => SetMode(extraction: true);
@@ -514,6 +516,10 @@ public partial class MainWindow : Window
             messages.AddRange(alt.Select(n => CardDocument.Text(n)));
 
         var items = MediaScanner.Scan(messages);
+        _scanItems = items;
+        ExtractionInfoText.Text = items.Count == 0
+            ? "Displaying media items in all messages sequentially."
+            : $"Displaying media items in all messages sequentially — {items.Count} item(s) scanned.";
         StatusText.Text = items.Count == 0
             ? "No linked media found in First Message / Alternate Greetings."
             : $"{items.Count} media item(s) found in {messages.Count} message(s).";
@@ -563,6 +569,201 @@ public partial class MainWindow : Window
             _mediaWebBroken = true;
             StatusText.Text = $"WebView2 unavailable ({ex.Message.Split('\n')[0]}) — media listed as links.";
         }
+    }
+
+    // ================= Batch Save =================
+
+    private static readonly HttpClient MediaHttp = CreateMediaHttp();
+
+    private static HttpClient CreateMediaHttp()
+    {
+        var c = new HttpClient { Timeout = TimeSpan.FromSeconds(60) };
+        // Some image hosts 403 requests without a User-Agent.
+        c.DefaultRequestHeaders.UserAgent.ParseAdd(
+            "CharacterCardEditor/0.1 (+https://github.com/Stalwart-Turtle/Character-Card-Editor)");
+        return c;
+    }
+
+    private async void BatchSave_Click(object sender, RoutedEventArgs e)
+    {
+        if (_scanItems.Count == 0)
+        {
+            StatusText.Text = "Run 'Message Media Extraction' first — nothing scanned yet.";
+            return;
+        }
+        var ask = AskBatchSave();
+        if (ask is null) return;
+        BatchSaveBtn.IsEnabled = false;
+        try { await BatchSaveAsync(ask.Value.Folder, ask.Value.Prefix); }
+        finally { BatchSaveBtn.IsEnabled = true; }
+    }
+
+    /// <summary>Save-As-style dialog that asks for a destination folder and a file
+    /// prefix instead of a single file name.</summary>
+    private (string Folder, string Prefix)? AskBatchSave()
+    {
+        string? chosenFolder = null, chosenPrefix = null;
+        var dlg = new Window
+        {
+            Title = "Batch Save media",
+            Width = 520, Height = 250,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            Owner = this,
+            ResizeMode = ResizeMode.NoResize,
+            Background = System.Windows.Media.Brushes.White,
+        };
+        var panel = new StackPanel { Margin = new Thickness(14) };
+        panel.Children.Add(new TextBlock
+        {
+            Text = $"Save all {_scanItems.Count} scanned media item(s) at original resolution, " +
+                   "named (prefix)-(designation).<ext> — e.g. Hunt-01-01.png, Hunt-02-01.png",
+            TextWrapping = TextWrapping.Wrap,
+        });
+
+        var folderRow = new DockPanel { Margin = new Thickness(0, 10, 0, 6) };
+        var browse = new Button
+        {
+            Content = "Browse…", Padding = new Thickness(10, 3, 10, 3),
+            Margin = new Thickness(6, 0, 0, 0),
+        };
+        DockPanel.SetDock(browse, Dock.Right);
+        var folderBox = new TextBox { ToolTip = "Destination folder" };
+        folderRow.Children.Add(browse);
+        folderRow.Children.Add(folderBox);
+        panel.Children.Add(folderRow);
+
+        var prefixRow = new DockPanel { Margin = new Thickness(0, 0, 0, 12) };
+        prefixRow.Children.Add(new TextBlock
+        {
+            Text = "Prefix:", Width = 46, VerticalAlignment = VerticalAlignment.Center,
+        });
+        var prefixBox = new TextBox { Text = _doc?.DisplayName ?? "Media" };
+        prefixRow.Children.Add(prefixBox);
+        panel.Children.Add(prefixRow);
+
+        var buttons = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            HorizontalAlignment = HorizontalAlignment.Right,
+        };
+        var save = new Button { Content = "Save", IsDefault = true, Padding = new Thickness(16, 4, 16, 4), Margin = new Thickness(0, 0, 6, 0) };
+        var cancel = new Button { Content = "Cancel", IsCancel = true, Padding = new Thickness(16, 4, 16, 4) };
+        buttons.Children.Add(save);
+        buttons.Children.Add(cancel);
+        panel.Children.Add(buttons);
+        dlg.Content = panel;
+
+        browse.Click += (_, _) =>
+        {
+            var ofd = new OpenFolderDialog { Title = "Choose a folder for the media" };
+            if (Directory.Exists(folderBox.Text)) ofd.InitialDirectory = folderBox.Text;
+            if (ofd.ShowDialog() == true) folderBox.Text = ofd.FolderName;
+        };
+        save.Click += (_, _) =>
+        {
+            if (string.IsNullOrWhiteSpace(folderBox.Text))
+            {
+                MessageBox.Show(dlg, "Choose a destination folder.", "Batch Save",
+                    MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+            if (string.IsNullOrWhiteSpace(prefixBox.Text))
+            {
+                MessageBox.Show(dlg, "Enter a file prefix.", "Batch Save",
+                    MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+            // Strip characters that are invalid in Windows file names.
+            chosenPrefix = string.Concat(prefixBox.Text.Trim()
+                .Select(c => "<>:\\/?*|".Contains(c) ? '-' : c));
+            chosenFolder = folderBox.Text.Trim();
+            dlg.DialogResult = true;
+        };
+        return dlg.ShowDialog() == true && chosenFolder is not null
+            ? (chosenFolder, chosenPrefix ?? "Media")
+            : null;
+    }
+
+    private async Task BatchSaveAsync(string folder, string prefix)
+    {
+        Directory.CreateDirectory(folder);
+        int ok = 0, fail = 0;
+        for (int i = 0; i < _scanItems.Count; i++)
+        {
+            var it = _scanItems[i];
+            StatusText.Text = $"Batch Save {i + 1}/{_scanItems.Count}: {it.Designation} ({it.Kind})…";
+            try
+            {
+                using var resp = await MediaHttp.GetAsync(it.Url, HttpCompletionOption.ResponseHeadersRead);
+                if (!resp.IsSuccessStatusCode)
+                {
+                    fail++;
+                    StatusText.Text = $"Batch Save: {it.Designation} failed — HTTP {(int)resp.StatusCode}";
+                    continue;
+                }
+                var bytes = await resp.Content.ReadAsByteArrayAsync();
+                string ext = DetectExtension(bytes, resp.Content.Headers.ContentType?.MediaType, it.Url);
+                await File.WriteAllBytesAsync(Path.Combine(folder, $"{prefix}-{it.Designation}{ext}"), bytes);
+                ok++;
+            }
+            catch (Exception ex)
+            {
+                fail++;
+                StatusText.Text = $"Batch Save: {it.Designation} failed — {ex.Message.Split('\n')[0]}";
+            }
+            await Task.Delay(1); // keep the UI responsive between items
+        }
+        StatusText.Text = fail == 0
+            ? $"Batch Save: {ok} file(s) saved to {folder}"
+            : $"Batch Save: {ok} saved, {fail} failed — see status log above.";
+    }
+
+    /// <summary>File extension from magic bytes first (most reliable), then
+    /// Content-Type, then the URL's own extension.</summary>
+    private static string DetectExtension(byte[] b, string? contentType, string url)
+    {
+        if (b.Length >= 12)
+        {
+            if (b[0] == 0x89 && b[1] == 'P' && b[2] == 'N' && b[3] == 'G') return ".png";
+            if (b[0] == 0xFF && b[1] == 0xD8 && b[2] == 0xFF) return ".jpg";
+            if (b[0] == 'G' && b[1] == 'I' && b[2] == 'F') return ".gif";
+            if (b[0] == 'R' && b[1] == 'I' && b[2] == 'F' && b[3] == 'F')
+            {
+                if (b[8] == 'W' && b[9] == 'E' && b[10] == 'B' && b[11] == 'P') return ".webp";
+                if (b[8] == 'W' && b[9] == 'A' && b[10] == 'V' && b[11] == 'E') return ".wav";
+            }
+            if (b[0] == 0x1A && b[1] == 0x45 && b[2] == 0xDF && b[3] == 0xA3) return ".webm";
+            if (b[0] == 'f' && b[1] == 'L' && b[2] == 'a' && b[3] == 'C') return ".flac";
+            if (b[0] == 'O' && b[1] == 'g' && b[2] == 'g' && b[3] == 'S') return ".ogg";
+            if (b[0] == 'I' && b[1] == 'D' && b[2] == '3') return ".mp3";
+            if (b[0] == 0xFF && (b[1] & 0xE0) == 0xE0) return ".mp3";
+            if (b[4] == 'f' && b[5] == 't' && b[6] == 'y' && b[7] == 'p')
+            {
+                string brand = System.Text.Encoding.ASCII.GetString(b, 8, 4);
+                if (brand.StartsWith("M4A") || brand.StartsWith("M4B")) return ".m4a";
+                if (brand.StartsWith("qt")) return ".mov";
+                return ".mp4";
+            }
+        }
+        if (contentType is not null)
+        {
+            switch (contentType.ToLowerInvariant())
+            {
+                case "image/png": return ".png";
+                case "image/jpeg": return ".jpg";
+                case "image/gif": return ".gif";
+                case "image/webp": return ".webp";
+                case "video/mp4": return ".mp4";
+                case "video/webm": return ".webm";
+                case "audio/mpeg": return ".mp3";
+                case "audio/ogg": return ".ogg";
+                case "audio/wav": return ".wav";
+                case "audio/flac": return ".flac";
+            }
+        }
+        string ext = Path.GetExtension(url).ToLowerInvariant();
+        return ext is ".png" or ".jpg" or ".gif" or ".webp" or ".mp4" or ".webm"
+            or ".mp3" or ".ogg" or ".wav" ? ext : ".dat";
     }
 
     // ================= Rename dialog =================

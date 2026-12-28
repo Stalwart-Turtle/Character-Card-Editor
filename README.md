@@ -26,7 +26,14 @@ Built with **.NET 8 / WPF** and [AvalonEdit](https://github.com/icsharpcode/Aval
   `02-01`, … and shows a read-only gallery: square letterboxed tiles (3 per
   row at default window size, more when wider), animated images animate,
   videos show their first frame with a play overlay, audio shows a music
-  note. Nothing is downloaded or modified — display only, for now.
+  note.
+  An info bar above the gallery explains the mode and hosts **Batch
+  Save**: a Save-As-style dialog that asks for a destination folder and a
+  file *prefix* (not a file name), then downloads every scanned item at
+  original resolution as `(prefix)-(designation).<ext>` — e.g.
+  `Hunt-01-01.png`. Extensions are detected from file magic bytes, then
+  Content-Type, then the URL. Per-item saving also works via the gallery's
+  right-click menus (save image / copy).
 - **Rendered previews** (read-only) in the info bar toggle:
   - *First Message / Alternate Greetings / Group-Only Greetings* get an
     **Edit / Display** toggle. Display renders the message the way

@@ -183,16 +183,30 @@
                 </Grid>
             </DockPanel>
 
-            <!-- Right (Extraction mode): media gallery -->
-            <Grid x:Name="ExtractionPane" Grid.Column="1" Visibility="Collapsed">
-                <TextBlock x:Name="ExtractionNote" Text=""
-                           HorizontalAlignment="Center" VerticalAlignment="Center"
-                           Foreground="#FF808080" FontSize="15" TextWrapping="Wrap" Margin="24"/>
-                <TextBlock x:Name="MediaList" Visibility="Collapsed" TextWrapping="Wrap"
-                           Foreground="#FFC9CCD1" Margin="12" VerticalAlignment="Top"
-                           FontFamily="Consolas" FontSize="12"/>
-                <wv2:WebView2 x:Name="MediaWeb" Visibility="Collapsed"/>
-            </Grid>
+            <!-- Right (Extraction mode): info bar + media gallery -->
+            <DockPanel x:Name="ExtractionPane" Grid.Column="1" Visibility="Collapsed">
+                <Border DockPanel.Dock="Top" Background="#FF2B2D31" BorderBrush="#FF3C3F44"
+                        BorderThickness="1" CornerRadius="4" Padding="8,6" Margin="0,0,0,4">
+                    <DockPanel>
+                        <Button x:Name="BatchSaveBtn" DockPanel.Dock="Right" Content="Batch Save" Padding="12,3"
+                                Background="#FF444852" Foreground="#FFDCDCAA" FontWeight="SemiBold"
+                                BorderBrush="#FF586070" BorderThickness="1" Click="BatchSave_Click"
+                                ToolTip="Download all scanned media at original resolution, named (prefix)-(designation).ext"/>
+                        <TextBlock x:Name="ExtractionInfoText"
+                                   Text="Displaying media items in all messages sequentially."
+                                   Foreground="#FFBBBBBB" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                    </DockPanel>
+                </Border>
+                <Grid>
+                    <TextBlock x:Name="ExtractionNote" Text=""
+                               HorizontalAlignment="Center" VerticalAlignment="Center"
+                               Foreground="#FF808080" FontSize="15" TextWrapping="Wrap" Margin="24"/>
+                    <TextBlock x:Name="MediaList" Visibility="Collapsed" TextWrapping="Wrap"
+                               Foreground="#FFC9CCD1" Margin="12" VerticalAlignment="Top"
+                               FontFamily="Consolas" FontSize="12"/>
+                    <wv2:WebView2 x:Name="MediaWeb" Visibility="Collapsed"/>
+                </Grid>
+            </DockPanel>
         </Grid>
     </DockPanel>
 </Window>
