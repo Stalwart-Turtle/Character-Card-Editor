@@ -20,6 +20,7 @@ public partial class MainWindow : Window
     private bool _dirty;
     private bool _suppressDirty; // true while we set editor text programmatically
     private bool _htmlMode;      // Creator Notes pane showing rendered HTML
+    private string? _lastFieldKey; // field whose Edit/Display choice we keep while navigating
     private bool _webviewReady;  // WebView2 core initialised
     private bool _webviewBroken; // WebView2 unavailable -> simplified render
 
@@ -74,6 +75,7 @@ public partial class MainWindow : Window
             var doc = CardFile.Load(path);
             _doc = doc;
             _dirty = false;
+            _lastFieldKey = null; // a freshly opened card always starts in Edit / Plain Text
             LoadPreview(doc);
             SpecLabel.Text = $"{doc.Spec}  v{doc.SpecVersion}";
             NameLabel.Text = doc.DisplayName;
@@ -273,8 +275,13 @@ public partial class MainWindow : Window
         HtmlRenderedBtn.ToolTip = isNotes
             ? "Render this field's HTML (read-only preview)"
             : "Preview how SillyTavern renders this message, images included (read-only)";
-        _htmlMode = false;
+        // Keep the Edit/Display (or Plain/HTML) choice while navigating within the
+        // same field — e.g. cycling through Alternate Greetings with ▲/▼ — but reset
+        // to the default (Edit / Plain Text) whenever the selected field changes.
+        if (_lastFieldKey != f.Key) _htmlMode = false;
+        _lastFieldKey = f.Key;
         ApplyHtmlMode();
+        if (_htmlMode) _ = ShowHtmlViewAsync(); // same field reloaded: re-render the new text
         Editor.Focus();
         }
         finally { _suppressDirty = false; }
