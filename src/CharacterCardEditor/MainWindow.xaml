@@ -85,7 +85,7 @@
         </Menu>
 
         <!-- ================= Status bar ================= -->
-        <StatusBar DockPanel.Dock="Bottom" Background="#FF2B2D31">
+        <StatusBar DockPanel.Dock="Bottom" Background="#FF2B2D31" Foreground="#FFC9CCD1" Padding="8,4">
             <StatusBarItem>
                 <TextBlock x:Name="StatusText" Text="Open a card to begin (File → Open, Ctrl+O)"/>
             </StatusBarItem>
@@ -134,14 +134,13 @@
                         Background="#FF2B2D31" BorderBrush="#FF3C3F44" BorderThickness="1"
                         CornerRadius="4" Padding="8,4" Margin="0,0,0,4">
                     <StackPanel Orientation="Horizontal">
+                        <Button x:Name="GreetingUp" Content="▲" Padding="10,3"
+                                Click="GreetingUp_Click" ToolTip="Next greeting"/>
                         <TextBlock x:Name="GreetingIndex" Text="1/1" VerticalAlignment="Center"
-                                   FontWeight="SemiBold" Margin="0,0,10,0"/>
-                        <Button x:Name="GreetingUp" Content="▲ Up" Padding="10,3" Margin="0,0,6,0"
-                                Click="GreetingUp_Click" ToolTip="Previous greeting"/>
-                        <Button x:Name="GreetingDown" Content="▼ Down" Padding="10,3"
-                                Click="GreetingDown_Click" ToolTip="Next greeting"/>
-                        <TextBlock Text="First Message is index 0; these are the swipes after it."
-                                   VerticalAlignment="Center" Foreground="#FF808080" Margin="14,0,0,0"/>
+                                   FontWeight="SemiBold" Margin="12,0"
+                                   ToolTip="Greeting slot. First Message is index 0; alternate greetings are the 'swipes' after it."/>
+                        <Button x:Name="GreetingDown" Content="▼" Padding="10,3"
+                                Click="GreetingDown_Click" ToolTip="Previous greeting"/>
                     </StackPanel>
                 </Border>
 

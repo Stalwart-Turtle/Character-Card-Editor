@@ -247,8 +247,9 @@ public partial class MainWindow : Window
             Editor.Text = _greetings[_greetingIndex];
             GreetingNav.Visibility = Visibility.Visible;
             GreetingIndex.Text = $"{_greetingIndex + 1}/{_greetings.Count}";
-            GreetingUp.IsEnabled = _greetingIndex > 0;
-            GreetingDown.IsEnabled = _greetingIndex < _greetings.Count - 1;
+            // ▲ = next, ▼ = previous; disable at the ends of the list
+            GreetingUp.IsEnabled = _greetingIndex < _greetings.Count - 1;
+            GreetingDown.IsEnabled = _greetingIndex > 0;
         }
         else
         {
@@ -319,8 +320,8 @@ public partial class MainWindow : Window
 
     // ================= Greeting navigator =================
 
-    private void GreetingUp_Click(object sender, RoutedEventArgs e) => CycleGreeting(-1);
-    private void GreetingDown_Click(object sender, RoutedEventArgs e) => CycleGreeting(+1);
+    private void GreetingUp_Click(object sender, RoutedEventArgs e) => CycleGreeting(+1);   // ▲ next
+    private void GreetingDown_Click(object sender, RoutedEventArgs e) => CycleGreeting(-1);  // ▼ previous
 
     private void CycleGreeting(int delta)
     {
