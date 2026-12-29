@@ -81,7 +81,9 @@ Built with **.NET 8 / WPF** and [AvalonEdit](https://github.com/icsharpcode/Aval
   additionally writes a `chara` backfill chunk so v2-only frontends can read it.
 - **Nothing is written until you Save** (Ctrl+S). Edits live in a working copy
   that keeps every field and the Raw JSON view in agreement; **Edit → Revert
-  field edit** restores the current field to its value at load time. Save first
+  field edit** restores the current field to its value at load time (undoable
+  with Ctrl+Z), and **Edit → Revert Card** reverts the whole card to its loaded
+  state and erases the edit history (asks for confirmation). Save first
   validates the card (broken structure blocks the write) and asks for
   confirmation before overwriting the file that was loaded. **Export As…**
   (Ctrl+Shift+S) writes a new file without touching the loaded card, and can

@@ -309,7 +309,7 @@ public partial class MainWindow : Window
         UpdateInfoBar(f);
     }
 
-    private void LoadFieldIntoEditor(FieldDef f)
+    private void LoadFieldIntoEditor(FieldDef f, bool undoable = false)
     {
         if (_doc is null) return;
         _suppressDirty = true;
@@ -321,7 +321,7 @@ public partial class MainWindow : Window
             _greetings = arr.Select(n => CardDocument.Text(n)).ToList();
             if (_greetings.Count == 0) _greetings.Add("");
             _greetingIndex = Math.Min(_greetingIndex, _greetings.Count - 1);
-            Editor.Text = _greetings[_greetingIndex];
+            SetEditorText(_greetings[_greetingIndex], undoable);
             GreetingNav.Visibility = Visibility.Visible;
             GreetingIndex.Text = $"{_greetingIndex + 1}/{_greetings.Count}";
             // ▲ = next, ▼ = previous; disable at the ends of the list
@@ -331,7 +331,7 @@ public partial class MainWindow : Window
         else
         {
             GreetingNav.Visibility = Visibility.Collapsed;
-            Editor.Text = FieldModel.ValueText(_doc, f);
+            SetEditorText(FieldModel.ValueText(_doc, f), undoable);
         }
         _lastLoadedText = Editor.Text;
         Editor.IsReadOnly = false;
@@ -356,6 +356,16 @@ public partial class MainWindow : Window
         Editor.Focus();
         }
         finally { _suppressDirty = false; }
+    }
+
+    /// <summary>Sets the pane text. undoable=true routes through Document.Replace so the
+    /// change lands on the editor's undo stack as a single step (used by Revert field edit,
+    /// which the user undoes with Ctrl+Z).</summary>
+    private void SetEditorText(string text, bool undoable)
+    {
+        if (!undoable) { Editor.Text = text; return; }
+        var doc = Editor.Document;
+        doc.Replace(0, doc.TextLength, text);
     }
 
     private JsonArray GetGreetingArray(FieldDef f)
@@ -429,9 +439,34 @@ public partial class MainWindow : Window
         SpecLabel.Text = $"{_doc.Spec}  v{_doc.SpecVersion}";
         NameLabel.Text = _doc.DisplayName;
         if (f.Key == "Raw JSON") BuildFieldButtons();
-        LoadFieldIntoEditor(f);
+        LoadFieldIntoEditor(f, undoable: true); // Ctrl+Z restores the discarded edit
         UpdateStatus();
         StatusText.Text = $"Reverted '{f.Label}' to its value at load.";
+    }
+
+    /// <summary>Revert Card: fresh start — whole card back to its load-time state and the
+    /// editor's edit history erased. Asks for confirmation first.</summary>
+    private void RevertCard_Click(object sender, RoutedEventArgs e)
+    {
+        if (_doc is null || _originalRoot is null) return;
+        var r = MessageBox.Show(this,
+            "Revert the card to its state when it was loaded?\n\n" +
+            "Every edit made in this session is discarded and the edit history is erased.\n" +
+            "The file on disk is not touched — nothing is written until you Save.",
+            "Revert card", MessageBoxButton.YesNo, MessageBoxImage.Warning);
+        if (r != MessageBoxResult.Yes) return;
+
+        _doc.Root = _originalRoot.DeepClone();
+        Editor.Document.UndoStack.ClearAll();
+        _greetingIndex = 0;
+        _lastFieldKey = null;
+        _htmlMode = false;
+        SpecLabel.Text = $"{_doc.Spec}  v{_doc.SpecVersion}";
+        NameLabel.Text = _doc.DisplayName;
+        BuildFieldButtons();
+        SelectField(null);
+        UpdateStatus();
+        StatusText.Text = "Card reverted to its loaded state; edit history cleared.";
     }
 
     private void UpdateInfoBar(FieldDef f)
