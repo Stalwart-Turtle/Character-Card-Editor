@@ -133,6 +133,10 @@
                         <Button Style="{StaticResource FieldButton}" Content="Creator's Notes Media Extraction"
                                 Click="ExtractCnMedia_Click"
                                 ToolTip="Scan Creator's Notes for linked media (images incl. animated, video, audio)"/>
+                        <!-- Separate block: this one changes the card / writes files. -->
+                        <Button Style="{StaticResource FieldButton}" Content="Localize this card" Margin="0,22,0,0"
+                                Click="LocalizeCard_Click"
+                                ToolTip="Save all linked media into a folder inside SillyTavern's public directory and rewrite the card's media links to it"/>
                     </StackPanel>
                 </Grid>
             </DockPanel>

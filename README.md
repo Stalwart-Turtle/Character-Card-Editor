@@ -38,6 +38,19 @@ Built with **.NET 8 / WPF** and [AvalonEdit](https://github.com/icsharpcode/Aval
   Extensions are detected from file magic bytes, then Content-Type, then the
   URL. Per-item saving also works via the gallery's right-click menus
   (save image / copy).
+- **Localize this card** (third button in Extraction mode, set apart by a
+  gap): saves every linked media file into a subfolder of your SillyTavern
+  `public` directory and rewrites the card's media links to root-relative
+  local paths (`/img/cardassets/<card>/<file>`), so the card keeps working
+  when remote image hosts die. Requires an ST location (offers to set one);
+  asks whether to localize the loaded card in place (links rewritten in the
+  open card, unsaved until you Save) or export a localized copy (loaded card
+  untouched, Save-As dialog). The destination folder must be inside
+  `\public` (new folders can be created; picking elsewhere shows an *Invalid
+  Folder* prompt), and you choose a file prefix — files are saved with the
+  same `(prefix)-(designation).<ext>` naming used by Batch Save. Only media
+  links that were actually saved are rewritten; surrounding markdown/HTML
+  and any other links stay untouched.
 - **Rendered previews** (read-only) in the info bar toggle:
   - *First Message / Alternate Greetings / Group-Only Greetings* get an
     **Edit / Display** toggle. Display renders the message the way

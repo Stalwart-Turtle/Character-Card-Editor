@@ -1,5 +1,6 @@
 using System.IO;
 using System.Net.Http;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Windows;
 using System.Windows.Controls;
@@ -858,14 +859,28 @@ public partial class MainWindow : Window
 
     private async Task BatchSaveAsync(string folder, string prefix)
     {
+        var (saved, fail) = await SaveItemsAsync(_scanItems, folder, prefix, m => StatusText.Text = m);
+        StatusText.Text = fail == 0
+            ? $"Batch Save: {saved.Count} file(s) saved to {folder}"
+            : $"Batch Save: {saved.Count} saved, {fail} failed — see status log above.";
+    }
+
+    /// <summary>Downloads (or copies, for local items) every item into <paramref name="folder"/>
+    /// as (prefix)-(designation)&lt;ext&gt;. Returns the saved (item, fileName) pairs and the
+    /// failure count. Shared by Batch Save and Localize.</summary>
+    private async Task<(List<(MediaScanner.Item Item, string FileName)> Saved, int Failed)> SaveItemsAsync(
+        IReadOnlyList<MediaScanner.Item> items, string folder, string prefix, Action<string> onStatus)
+    {
         Directory.CreateDirectory(folder);
-        int ok = 0, fail = 0;
-        for (int i = 0; i < _scanItems.Count; i++)
+        var saved = new List<(MediaScanner.Item, string)>();
+        int fail = 0;
+        for (int i = 0; i < items.Count; i++)
         {
-            var it = _scanItems[i];
-            StatusText.Text = $"Batch Save {i + 1}/{_scanItems.Count}: {it.Designation} ({it.Kind})…";
+            var it = items[i];
+            onStatus($"Batch Save {i + 1}/{items.Count}: {it.Designation} ({it.Kind})…");
             try
             {
+                string fileName;
                 if (it.IsLocal)
                 {
                     // Localized card: copy straight out of the ST install.
@@ -873,40 +888,274 @@ public partial class MainWindow : Window
                     if (src is null || !File.Exists(src))
                     {
                         fail++;
-                        StatusText.Text = $"Batch Save: {it.Designation} failed — local file not found ({it.Url})";
+                        onStatus($"Batch Save: {it.Designation} failed — local file not found ({it.Url})");
+                        continue;
                     }
-                    else
-                    {
-                        await File.WriteAllBytesAsync(
-                            Path.Combine(folder, $"{prefix}-{it.Designation}{Path.GetExtension(src)}"),
-                            await File.ReadAllBytesAsync(src));
-                        ok++;
-                    }
-                    await Task.Delay(1);
-                    continue;
+                    fileName = $"{prefix}-{it.Designation}{Path.GetExtension(src)}";
+                    await File.WriteAllBytesAsync(
+                        Path.Combine(folder, fileName), await File.ReadAllBytesAsync(src));
                 }
-                using var resp = await MediaHttp.GetAsync(it.Url, HttpCompletionOption.ResponseHeadersRead);
-                if (!resp.IsSuccessStatusCode)
+                else
                 {
-                    fail++;
-                    StatusText.Text = $"Batch Save: {it.Designation} failed — HTTP {(int)resp.StatusCode}";
-                    continue;
+                    using var resp = await MediaHttp.GetAsync(it.Url, HttpCompletionOption.ResponseHeadersRead);
+                    if (!resp.IsSuccessStatusCode)
+                    {
+                        fail++;
+                        onStatus($"Batch Save: {it.Designation} failed — HTTP {(int)resp.StatusCode}");
+                        continue;
+                    }
+                    var bytes = await resp.Content.ReadAsByteArrayAsync();
+                    fileName = $"{prefix}-{it.Designation}" +
+                               DetectExtension(bytes, resp.Content.Headers.ContentType?.MediaType, it.Url);
+                    await File.WriteAllBytesAsync(Path.Combine(folder, fileName), bytes);
                 }
-                var bytes = await resp.Content.ReadAsByteArrayAsync();
-                string ext = DetectExtension(bytes, resp.Content.Headers.ContentType?.MediaType, it.Url);
-                await File.WriteAllBytesAsync(Path.Combine(folder, $"{prefix}-{it.Designation}{ext}"), bytes);
-                ok++;
+                saved.Add((it, fileName));
             }
             catch (Exception ex)
             {
                 fail++;
-                StatusText.Text = $"Batch Save: {it.Designation} failed — {ex.Message.Split('\n')[0]}";
+                onStatus($"Batch Save: {it.Designation} failed — {ex.Message.Split('\n')[0]}");
             }
             await Task.Delay(1); // keep the UI responsive between items
         }
-        StatusText.Text = fail == 0
-            ? $"Batch Save: {ok} file(s) saved to {folder}"
-            : $"Batch Save: {ok} saved, {fail} failed — see status log above.";
+        return (saved, fail);
+    }
+
+    // ================= Localize this card =================
+
+    /// <summary>
+    /// Localize flow: require an ST location, ask in-place vs export-copy, pick a folder
+    /// inside ST's public directory (retry on invalid), pick a prefix, save every message
+    /// and Creator's Notes media item, then rewrite the media links — in the loaded card
+    /// (in-place) or in a behind-the-scenes copy that is exported.
+    /// </summary>
+    private async void LocalizeCard_Click(object sender, RoutedEventArgs e)
+    {
+        if (_doc is null) { StatusText.Text = "Open a card first (File → Open)."; return; }
+        if (!CommitCurrentField()) return;
+
+        // 1. A SillyTavern install is a hard requirement.
+        if (AppSettings.StLocation is null)
+        {
+            var r = MessageBox.Show(this,
+                "A card cannot be localized without a SillyTavern installation designated.\n\n" +
+                "Set your SillyTavern installation location now?",
+                "SillyTavern location required", MessageBoxButton.YesNo, MessageBoxImage.Question);
+            if (r != MessageBoxResult.Yes) return;
+            if (!SetStLocationFlow()) return; // cancelled or rejected
+        }
+
+        // 2. In place, or export a localized copy?
+        var mode = MessageBox.Show(this,
+            "Localize the loaded card in place (its media links get rewritten),\n" +
+            "or leave it as-is and export a localized copy?\n\n" +
+            "Yes — localize in place\nNo — export a localized copy\nCancel — abort localization",
+            "Localize card", MessageBoxButton.YesNoCancel, MessageBoxImage.Question);
+        if (mode == MessageBoxResult.Cancel) return;
+        bool inPlace = mode == MessageBoxResult.Yes;
+
+        // 3. Pick a folder that exists inside ST's public directory.
+        string folder;
+        while (true)
+        {
+            var ofd = new OpenFolderDialog
+            {
+                Title = "Select a folder inside SillyTavern\\public (new folders can be created here)",
+            };
+            if (Directory.Exists(StPublicDir)) ofd.InitialDirectory = StPublicDir;
+            if (ofd.ShowDialog(this) != true) return;
+            if (!IsInsidePublic(ofd.FolderName))
+            {
+                var r = MessageBox.Show(this,
+                    "Invalid Folder\n\nThat folder is not inside the SillyTavern public directory " +
+                    "(...\\public).\n\nYes — choose another folder\nNo — cancel localization",
+                    "Invalid Folder", MessageBoxButton.YesNo, MessageBoxImage.Warning);
+                if (r != MessageBoxResult.Yes) return;
+                continue;
+            }
+            folder = ofd.FolderName;
+            break;
+        }
+
+        // 4. Prefix for the saved media files.
+        var prefix = AskLocalizePrefix();
+        if (prefix is null) return;
+
+        // 5. Scan both scopes and save everything.
+        var msgs = new List<string> { CardDocument.Text(_doc.Data["first_mes"]) };
+        if (_doc.Data["alternate_greetings"] is JsonArray alt)
+            foreach (var n in alt) msgs.Add(CardDocument.Text(n));
+        var msgItems = MediaScanner.Scan(msgs);
+        var cnItems = MediaScanner.ScanCreatorNotes(CardDocument.Text(_doc.Data["creator_notes"]));
+        var all = msgItems.Concat(cnItems).ToList();
+        if (all.Count == 0)
+        {
+            MessageBox.Show(this, "No linked media found in this card — nothing to localize.",
+                "Localize card", MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+
+        StatusText.Text = $"Localizing: saving {all.Count} media file(s)…";
+        var (saved, fail) = await SaveItemsAsync(all, folder, prefix, m => StatusText.Text = m);
+        if (saved.Count == 0)
+        {
+            MessageBox.Show(this,
+                $"No media could be saved into {folder}.\n\nThe card was not localized.",
+                "Localize failed", MessageBoxButton.OK, MessageBoxImage.Error);
+            StatusText.Text = "Localize: nothing saved.";
+            return;
+        }
+
+        // 6. url -> root-relative link inside ST, per scope.
+        string pub = Path.GetFullPath(StPublicDir!);
+        string RelLink(string fn) => "/" +
+            Path.GetRelativePath(pub, Path.GetFullPath(Path.Combine(folder, fn))).Replace('\\', '/');
+        var msgMap = new Dictionary<string, string>();
+        var cnMap = new Dictionary<string, string>();
+        foreach (var (it, fn) in saved)
+            (it.Designation.StartsWith("CN-", StringComparison.Ordinal) ? cnMap : msgMap)[it.Url] = RelLink(fn);
+
+        void RewriteArray(JsonArray arr, Dictionary<string, string> map)
+        {
+            for (int i = 0; i < arr.Count; i++)
+            {
+                if (arr[i] is JsonValue v && v.GetValueKind() == JsonValueKind.String)
+                {
+                    string t = v.GetValue<string>();
+                    bool changed = false;
+                    foreach (var kv in map) if (t.Contains(kv.Key, StringComparison.Ordinal)) { t = t.Replace(kv.Key, kv.Value); changed = true; }
+                    if (changed) arr[i] = JsonValue.Create(t);
+                }
+            }
+        }
+        void RewriteField(JsonObject obj, string key, Dictionary<string, string> map)
+        {
+            if (obj[key] is not JsonValue v || v.GetValueKind() != JsonValueKind.String) return;
+            string t = v.GetValue<string>();
+            bool changed = false;
+            foreach (var kv in map) if (t.Contains(kv.Key, StringComparison.Ordinal)) { t = t.Replace(kv.Key, kv.Value); changed = true; }
+            if (changed) obj[key] = JsonValue.Create(t);
+        }
+        void RewriteAll(CardDocument doc)
+        {
+            var d = doc.Data;
+            RewriteField(d, "first_mes", msgMap);
+            if (d["alternate_greetings"] is JsonArray ga) RewriteArray(ga, msgMap);
+            RewriteField(d, "creator_notes", cnMap);
+        }
+
+        if (inPlace)
+        {
+            RewriteAll(_doc);
+            _dirty = true;
+            if (_currentField is not null) LoadFieldIntoEditor(_currentField); // refresh the pane
+            UpdateStatus();
+            StatusText.Text = $"Localized: {saved.Count} file(s) saved to {folder} — card updated (unsaved)." +
+                              (fail > 0 ? $" ({fail} failed)" : "");
+        }
+        else
+        {
+            // Behind-the-scenes copy; the loaded card stays untouched.
+            var clone = new CardDocument
+            {
+                Format = _doc.Format,
+                Root = _doc.Root.DeepClone(),
+                ImageData = _doc.ImageData,
+                Chunks = _doc.Chunks,
+                AllChunks = _doc.AllChunks,
+                SourcePath = _doc.SourcePath,
+            };
+            RewriteAll(clone);
+            var dlg = new SaveFileDialog
+            {
+                Title = "Export localized card as…",
+                Filter = string.Join("|", CardFile.SaveFilters),
+                FilterIndex = _doc.Format switch
+                {
+                    CardFormat.Png => 1,
+                    CardFormat.Charx => 2,
+                    _ => 3,
+                },
+                FileName = string.Concat((_doc.DisplayName + " (localized)")
+                    .Select(c => "<>:\\/?*|".Contains(c) ? '-' : c)),
+                InitialDirectory = Path.GetDirectoryName(_doc.SourcePath),
+            };
+            if (dlg.ShowDialog(this) != true) { StatusText.Text = "Localized copy not saved."; return; }
+            try
+            {
+                WriteDoc(clone, dlg.FileName);
+                StatusText.Text = $"Localized copy exported to {dlg.FileName} " +
+                                  $"({saved.Count} file(s) saved to {folder}).";
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(this, $"Export failed:\n{ex.Message}", "Export failed",
+                    MessageBoxButton.OK, MessageBoxImage.Error);
+            }
+        }
+    }
+
+    /// <summary>True when <paramref name="path"/> lies inside (or is) ST's public directory.</summary>
+    private static bool IsInsidePublic(string path)
+    {
+        if (StPublicDir is null) return false;
+        string full = Path.GetFullPath(path);
+        string pub = Path.GetFullPath(StPublicDir);
+        return full.Equals(pub, StringComparison.OrdinalIgnoreCase) ||
+               full.StartsWith(pub + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>Small dialog asking only for the media file prefix.</summary>
+    private string? AskLocalizePrefix()
+    {
+        string? result = null;
+        var dlg = new Window
+        {
+            Title = "Localize media",
+            Width = 520, Height = 180,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            Owner = this,
+            ResizeMode = ResizeMode.NoResize,
+            Background = System.Windows.Media.Brushes.White,
+        };
+        var panel = new StackPanel { Margin = new Thickness(14) };
+        panel.Children.Add(new TextBlock
+        {
+            Text = $"File name prefix for the saved media, e.g. '{_doc?.DisplayName ?? "Hunt"}' " +
+                   "yields Hunt-01-01.png … and Hunt-CN-01.png …",
+            TextWrapping = TextWrapping.Wrap,
+        });
+        var row = new DockPanel { Margin = new Thickness(0, 12, 0, 12) };
+        row.Children.Add(new TextBlock
+        {
+            Text = "Prefix:", Width = 46, VerticalAlignment = VerticalAlignment.Center,
+        });
+        var prefixBox = new TextBox { Text = _doc?.DisplayName ?? "Media" };
+        row.Children.Add(prefixBox);
+        panel.Children.Add(row);
+        var buttons = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            HorizontalAlignment = HorizontalAlignment.Right,
+        };
+        var save = new Button { Content = "Save", IsDefault = true, Padding = new Thickness(16, 4, 16, 4), Margin = new Thickness(0, 0, 6, 0) };
+        var cancel = new Button { Content = "Cancel", IsCancel = true, Padding = new Thickness(16, 4, 16, 4) };
+        buttons.Children.Add(save);
+        buttons.Children.Add(cancel);
+        panel.Children.Add(buttons);
+        dlg.Content = panel;
+        save.Click += (_, _) =>
+        {
+            if (string.IsNullOrWhiteSpace(prefixBox.Text))
+            {
+                MessageBox.Show(dlg, "Enter a file prefix.", "Localize media",
+                    MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+            result = string.Concat(prefixBox.Text.Trim().Select(c => "<>:\\/?*|".Contains(c) ? '-' : c));
+            dlg.DialogResult = true;
+        };
+        return dlg.ShowDialog() == true ? result : null;
     }
 
     /// <summary>File extension from magic bytes first (most reliable), then
