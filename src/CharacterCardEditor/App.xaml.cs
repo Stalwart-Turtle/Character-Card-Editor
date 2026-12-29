@@ -30,6 +30,7 @@ public partial class App : Application
     private static void Report(Exception? ex)
     {
         var detail = ex?.ToString() ?? "unknown error";
+        try { CharacterCardEditor.MainWindow.Current?.FlushPendingEdits(); } catch { /* best effort */ }
         try
         {
             var log = Path.Combine(AppContext.BaseDirectory, "crash.log");

@@ -88,6 +88,16 @@ Built with **.NET 8 / WPF** and [AvalonEdit](https://github.com/icsharpcode/Aval
   confirmation before overwriting the file that was loaded. **Export As…**
   (Ctrl+Shift+S) writes a new file without touching the loaded card, and can
   re-target the format (PNG ↔ CHARX ↔ JSON).
+- **Uncommitted edits survive restarts.** While a card has uncommitted edits,
+  the working copy — including text still sitting in the edit pane — is stored
+  as a *pending edit* keyed to the card's file path
+  (`%APPDATA%\CharacterCardEditor\pending.json`): on close (File → Exit or the
+  window ✕), from the crash handlers, and every 10 seconds while dirty, so a
+  crash loses at most a few keystrokes. Reopening the card restores those
+  edits; several cards can hold pending edits at once. The status bar then
+  reads *in-app version has uncommitted edits — Revert Card to start fresh
+  with the original data*, or *in-app version matches file on disk* when clean.
+  A pending copy is discarded by **Save** (in place) or **Revert Card**.
 - Unknown PNG chunks and all `extensions` data survive every round-trip.
 
 ## Build & run

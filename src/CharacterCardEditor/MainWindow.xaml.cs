@@ -34,13 +34,24 @@ public partial class MainWindow : Window
     private int _greetingIndex;
     private bool _greetingMode;
 
+    /// <summary>Set so the app-level crash handlers can flush pending edits.</summary>
+    public static MainWindow? Current { get; private set; }
+
     public MainWindow()
     {
         InitializeComponent();
+        Current = this;
         Editor.Document.TextChanged += (_, _) => { if (!_suppressDirty) MarkDirty(); };
         _searchPanel = SearchPanel.Install(Editor);
         _searchPanel.Close();
         RebuildRecentMenu();
+
+        // Crash resilience: while the card has uncommitted edits, flush them to
+        // the pending-edits store every 10 seconds so a hard kill loses at most
+        // a few keystrokes.
+        var autosave = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(10) };
+        autosave.Tick += (_, _) => { if (_dirty) FlushPendingEdits(); };
+        autosave.Start();
 
         // open a card passed on the command line
         var args = Environment.GetCommandLineArgs();
@@ -60,15 +71,42 @@ public partial class MainWindow : Window
         _dirty = paneDirty ||
                  (_doc is not null && _savedRoot is not null && !JsonNode.DeepEquals(_doc.Root, _savedRoot));
         if (_doc is null) { StatusText.Text = "Open a card to begin (File → Open, Ctrl+O)"; return; }
-        var name = _doc.DisplayName;
+        StatusText.Text = StateLine();
+    }
+
+    /// <summary>The persistent status-bar state: matches the file, or has
+    /// uncommitted edits (with the Revert Card hint).</summary>
+    private string StateLine()
+    {
+        var name = _doc!.DisplayName;
         var fmt = _doc.Format switch
         {
             CardFormat.Png => "PNG",
             CardFormat.Charx => "CHARX",
             _ => "JSON",
         };
-        StatusText.Text = $"{( _dirty ? "• " : "")}{name} — {fmt} — {_doc.Spec} v{_doc.SpecVersion}" +
-                          (_dirty ? "  (unsaved changes)" : "  (saved)");
+        return $"{name} — {fmt} — {_doc.Spec} v{_doc.SpecVersion}" +
+               (_dirty
+                   ? "  —  in-app version has uncommitted edits  —  Revert Card to start fresh with the original data"
+                   : "  —  in-app version matches file on disk");
+    }
+
+    /// <summary>
+    /// Writes the uncommitted working copy (committed root + uncommitted pane
+    /// text + which field was showing) to the pending-edits store so it
+    /// survives the app closing or crashing. Best effort; never throws.
+    /// </summary>
+    public void FlushPendingEdits()
+    {
+        if (_doc?.SourcePath is null || !_dirty) return;
+        try
+        {
+            PendingEdits.Set(_doc.SourcePath, _doc.Root.DeepClone(), Editor.Text, _currentField?.Key ?? "");
+        }
+        catch
+        {
+            // best effort
+        }
     }
 
     // ================= File =================
@@ -84,12 +122,28 @@ public partial class MainWindow : Window
             var doc = CardFile.Load(path);
             _doc = doc;
             _originalRoot = _savedRoot = doc.Root.DeepClone();
+            // Restore uncommitted edits from a previous session, if any.
+            var pending = PendingEdits.Get(path);
+            if (pending?["root"] is JsonNode pendingRoot && !JsonNode.DeepEquals(pendingRoot, doc.Root))
+                _doc.Root = pendingRoot.DeepClone();
             _lastFieldKey = null; // a freshly opened card always starts in Edit / Plain Text
             LoadPreview(doc);
             SpecLabel.Text = $"{doc.Spec}  v{doc.SpecVersion}";
             NameLabel.Text = doc.DisplayName;
             BuildFieldButtons();
-            SelectField(null); // selects Raw JSON first? no — select Name if present else first
+            SelectField(null);
+            // If the pending entry records which field was showing (with pane text
+            // still uncommitted), reopen on that field with the text intact.
+            if (pending?["pane"] is JsonNode pendingPane && pending?["field"] is JsonNode pendingField)
+            {
+                string paneText = pendingPane.GetValue<string>();
+                string fieldKey = pendingField.GetValue<string>();
+                if (FieldModel.Visible(_doc).FirstOrDefault(x => x.Key == fieldKey) is FieldDef pf)
+                {
+                    SelectField(pf);
+                    Editor.Text = paneText; // fires TextChanged -> dirty
+                }
+            }
             UpdateStatus();
             AppSettings.AddRecent(path);
             RebuildRecentMenu();
@@ -182,8 +236,9 @@ public partial class MainWindow : Window
         {
             WriteDoc(_doc, _doc.SourcePath);
             _savedRoot = _doc.Root.DeepClone();
+            PendingEdits.Remove(_doc.SourcePath); // committed — no pending copy needed
             UpdateStatus();
-            StatusText.Text = $"Saved {_doc.SourcePath}";
+            StatusText.Text = $"Saved {_doc.SourcePath} — {StateLine()}";
         }
         catch (Exception ex)
         {
@@ -457,6 +512,7 @@ public partial class MainWindow : Window
         if (r != MessageBoxResult.Yes) return;
 
         _doc.Root = _originalRoot.DeepClone();
+        PendingEdits.Remove(_doc.SourcePath); // fresh start — discard any pending copy
         Editor.Document.UndoStack.ClearAll();
         _greetingIndex = 0;
         _lastFieldKey = null;
@@ -466,7 +522,7 @@ public partial class MainWindow : Window
         BuildFieldButtons();
         SelectField(null);
         UpdateStatus();
-        StatusText.Text = "Card reverted to its loaded state; edit history cleared.";
+        StatusText.Text = $"Card reverted to its loaded state; edit history cleared — {StateLine()}";
     }
 
     private void UpdateInfoBar(FieldDef f)
@@ -1635,13 +1691,10 @@ public partial class MainWindow : Window
 
     protected override void OnClosing(System.ComponentModel.CancelEventArgs e)
     {
-        if (_dirty && _doc is not null)
-        {
-            var r = MessageBox.Show(this, "You have unsaved changes. Save before closing?",
-                "Unsaved changes", MessageBoxButton.YesNoCancel, MessageBoxImage.Question);
-            if (r == MessageBoxResult.Cancel) { e.Cancel = true; return; }
-            if (r == MessageBoxResult.Yes) SaveCard();
-        }
+        // No save prompt: uncommitted edits are persisted as pending edits and
+        // restored the next time the card is opened, so closing is always safe.
+        CommitCurrentField();
+        FlushPendingEdits();
         base.OnClosing(e);
     }
 
