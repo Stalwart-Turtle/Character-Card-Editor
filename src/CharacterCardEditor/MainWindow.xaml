@@ -76,8 +76,8 @@
                 <MenuItem Header="_Replace..." InputGestureText="Ctrl+H" Click="Replace_Click"/>
                 <MenuItem Header="Replace _All" Click="ReplaceAll_Click"/>
                 <Separator/>
-                <MenuItem Header="_Revert field edit" InputGestureText="Esc" Click="RevertField_Click"
-                          ToolTip="Discard unsaved changes to the selected field"/>
+                <MenuItem Header="_Revert field edit" Click="RevertField_Click"
+                          ToolTip="Discard the current uncommitted edit to the selected field"/>
             </MenuItem>
             <MenuItem Header="_Card">
                 <MenuItem x:Name="EditModeItem" Header="_Edit Mode" IsCheckable="True" IsChecked="True"

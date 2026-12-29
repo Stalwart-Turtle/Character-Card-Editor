@@ -363,13 +363,14 @@ public partial class MainWindow : Window
         {
             MessageBox.Show(this,
                 $"Field '{f.Label}' could not be applied:\n{ex.Message}\n\n" +
-                "Fix the text above, or press Escape to revert this field's edit and continue.",
+                "Fix the text above, or use Edit → Revert field edit to discard this field's edit and continue.",
                 "Invalid content", MessageBoxButton.OK, MessageBoxImage.Warning);
             return false;
         }
     }
 
-    /// <summary>Discards the current field's unsaved edit (Escape). The card keeps its loaded value.</summary>
+    /// <summary>Discards the current field's uncommitted edit (Edit → Revert field edit).
+    /// The field reloads from the value the in-memory card currently holds.</summary>
     private void RevertCurrentField()
     {
         if (_doc is null || _currentField is null) return;
@@ -1546,8 +1547,6 @@ public partial class MainWindow : Window
         { Find_Click(this, new RoutedEventArgs()); e.Handled = true; }
         else if (e.Key == System.Windows.Input.Key.H && (Keyboard.Modifiers & ModifierKeys.Control) != 0)
         { Replace_Click(this, new RoutedEventArgs()); e.Handled = true; }
-        else if (e.Key == System.Windows.Input.Key.Escape && _currentField is not null)
-        { RevertCurrentField(); e.Handled = true; }
         base.OnKeyDown(e);
     }
 }
