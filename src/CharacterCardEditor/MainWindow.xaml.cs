@@ -20,9 +20,12 @@ public partial class MainWindow : Window
     private FieldDef? _currentField;
     private SearchPanel? _searchPanel;
     private bool _dirty;
+    private JsonNode? _originalRoot; // load-time snapshot — what Revert field edit restores
+    private JsonNode? _savedRoot;    // last saved state — what "unsaved changes" is measured against
     private bool _suppressDirty; // true while we set editor text programmatically
     private bool _htmlMode;      // Creator Notes pane showing rendered HTML
     private string? _lastFieldKey; // field whose Edit/Display choice we keep while navigating
+    private string _lastLoadedText = ""; // editor text as last loaded — pane-dirty detector
     private bool _webviewReady;  // WebView2 core initialised
     private bool _webviewBroken; // WebView2 unavailable -> simplified render
 
@@ -45,14 +48,17 @@ public partial class MainWindow : Window
             Loaded += (_, _) => OpenCard(args[1]);
     }
 
-    private void MarkDirty()
-    {
-        _dirty = true;
-        UpdateStatus();
-    }
+    private void MarkDirty() => UpdateStatus();
 
     private void UpdateStatus()
     {
+        // "unsaved" means the working copy differs from the last saved state —
+        // recomputed so reverting edits clears it again.
+        // Unsaved = pane has text that hasn't been committed yet, OR the committed
+        // working copy differs from the last saved state.
+        var paneDirty = _doc is not null && Editor.Text != _lastLoadedText;
+        _dirty = paneDirty ||
+                 (_doc is not null && _savedRoot is not null && !JsonNode.DeepEquals(_doc.Root, _savedRoot));
         if (_doc is null) { StatusText.Text = "Open a card to begin (File → Open, Ctrl+O)"; return; }
         var name = _doc.DisplayName;
         var fmt = _doc.Format switch
@@ -77,7 +83,7 @@ public partial class MainWindow : Window
         {
             var doc = CardFile.Load(path);
             _doc = doc;
-            _dirty = false;
+            _originalRoot = _savedRoot = doc.Root.DeepClone();
             _lastFieldKey = null; // a freshly opened card always starts in Edit / Plain Text
             LoadPreview(doc);
             SpecLabel.Text = $"{doc.Spec}  v{doc.SpecVersion}";
@@ -151,10 +157,31 @@ public partial class MainWindow : Window
     {
         if (_doc is null) return;
         if (!CommitCurrentField()) return;
+
+        var (errors, warnings) = ValidateCard(_doc);
+        if (errors.Count > 0)
+        {
+            MessageBox.Show(this,
+                "This card is not a valid character card and will not be saved:\n\n" +
+                string.Join("\n", errors),
+                "Save blocked — invalid card", MessageBoxButton.OK, MessageBoxImage.Error);
+            return;
+        }
+
+        var confirm = MessageBox.Show(this,
+            $"Overwrite the original card?\n\n{_doc.SourcePath}\n\n" +
+            "The card as currently defined will replace the file that was loaded. " +
+            "This cannot be undone from within the app." +
+            (warnings.Count > 0
+                ? $"\n\nValidation also noted {warnings.Count} warning(s), e.g. \"{warnings[0]}\"."
+                : ""),
+            "Save card", MessageBoxButton.YesNo, MessageBoxImage.Warning);
+        if (confirm != MessageBoxResult.Yes) return;
+
         try
         {
             WriteDoc(_doc, _doc.SourcePath);
-            _dirty = false;
+            _savedRoot = _doc.Root.DeepClone();
             UpdateStatus();
             StatusText.Text = $"Saved {_doc.SourcePath}";
         }
@@ -306,6 +333,7 @@ public partial class MainWindow : Window
             GreetingNav.Visibility = Visibility.Collapsed;
             Editor.Text = FieldModel.ValueText(_doc, f);
         }
+        _lastLoadedText = Editor.Text;
         Editor.IsReadOnly = false;
         bool isNotes = f.Key == "Creator Notes";
         bool isMessage = f.Key is "First Message" or "Alternate Greetings" or "Group-Only Greetings";
@@ -354,9 +382,16 @@ public partial class MainWindow : Window
             }
             else
             {
+                var specBefore = _doc.Spec;
                 FieldModel.SetValue(_doc, f, Editor.Text);
+                if (f.Key == "Raw JSON" && specBefore != _doc.Spec)
+                {
+                    SpecLabel.Text = $"{_doc.Spec}  v{_doc.SpecVersion}";
+                    BuildFieldButtons();
+                }
             }
             NameLabel.Text = _doc.DisplayName;
+            UpdateStatus();
             return true;
         }
         catch (Exception ex)
@@ -369,14 +404,34 @@ public partial class MainWindow : Window
         }
     }
 
-    /// <summary>Discards the current field's uncommitted edit (Edit → Revert field edit).
-    /// The field reloads from the value the in-memory card currently holds.</summary>
+    /// <summary>Reverts the current field to the value it had when the card was loaded
+    /// (Edit → Revert field edit). Only that field is restored; other fields keep their
+    /// edits. For Raw JSON the whole card returns to its load-time state.</summary>
     private void RevertCurrentField()
     {
-        if (_doc is null || _currentField is null) return;
-        _greetingIndex = 0;
-        LoadFieldIntoEditor(_currentField);
-        StatusText.Text = $"Reverted edit to '{_currentField.Label}'";
+        if (_doc is null || _currentField is null || _originalRoot is null) return;
+        var f = _currentField;
+        var snap = new CardDocument { Root = _originalRoot.DeepClone() };
+        if (f.Key == "Raw JSON")
+        {
+            _doc.Root = _originalRoot.DeepClone();
+        }
+        else if (_greetingMode)
+        {
+            var real = f.Key == "Alternate Greetings" ? "alternate_greetings" : "group_only_greetings";
+            _doc.Data[real] = (snap.Data[real] as JsonArray)?.DeepClone() ?? new JsonArray();
+            _greetingIndex = 0;
+        }
+        else
+        {
+            FieldModel.SetValue(_doc, f, FieldModel.ValueText(snap, f));
+        }
+        SpecLabel.Text = $"{_doc.Spec}  v{_doc.SpecVersion}";
+        NameLabel.Text = _doc.DisplayName;
+        if (f.Key == "Raw JSON") BuildFieldButtons();
+        LoadFieldIntoEditor(f);
+        UpdateStatus();
+        StatusText.Text = $"Reverted '{f.Label}' to its value at load.";
     }
 
     private void UpdateInfoBar(FieldDef f)
@@ -1478,34 +1533,57 @@ public partial class MainWindow : Window
     {
         if (_doc is null) { StatusText.Text = "Nothing loaded."; return; }
         if (!CommitCurrentField()) return;
-        var issues = ValidateCard(_doc);
-        if (issues.Count == 0)
+        var (errors, warnings) = ValidateCard(_doc);
+        if (errors.Count == 0 && warnings.Count == 0)
             StatusText.Text = "Validation passed — no issues found.";
         else
-            StatusText.Text = $"Validation: {issues.Count} issue(s) — " + string.Join("; ", issues.Take(3)) +
-                              (issues.Count > 3 ? " …" : "");
+        {
+            var all = errors.Select(e => "ERROR: " + e).Concat(warnings).ToList();
+            StatusText.Text = $"Validation: {errors.Count} error(s), {warnings.Count} warning(s) — " +
+                              string.Join("; ", all.Take(3)) + (all.Count > 3 ? " …" : "");
+        }
     }
 
-    private static List<string> ValidateCard(CardDocument doc)
+    /// <summary>Card sanity check. Errors block Save (the card would be broken for
+    /// SillyTavern); warnings are advisory (the card still works, e.g. a flat v1 card).</summary>
+    private static (List<string> Errors, List<string> Warnings) ValidateCard(CardDocument doc)
     {
-        var issues = new List<string>();
+        var errors = new List<string>();
+        var warnings = new List<string>();
+        if (doc.Root is not JsonObject)
+        {
+            errors.Add("card root is not a JSON object");
+            return (errors, warnings);
+        }
+        var envelope = doc.Root["spec"] is not null;
+        if (envelope && doc.Root["data"] is not JsonObject)
+        {
+            errors.Add("'data' object is missing or not an object");
+            return (errors, warnings);
+        }
+        if (!envelope) warnings.Add("missing 'spec' (flat v1 card — SillyTavern still loads it)");
         var data = doc.Data;
-        if (doc.Root["spec"] is null) issues.Add("missing 'spec' (flat v1 card)");
         if (doc.IsV3)
         {
+            // Spec violations that SillyTavern still tolerates are warnings; only
+            // structures that would break ST block the save.
             if (data["group_only_greetings"] is not JsonArray)
-                issues.Add("v3 requires group_only_greetings array");
+                warnings.Add("v3 group_only_greetings missing or not an array (spec violation, ST tolerates)");
             if (data["source"] is not null and not JsonArray)
-                issues.Add("source must be an array");
+                warnings.Add("source is not an array (spec violation, ST tolerates)");
         }
-        if (data["name"] is null) issues.Add("no name");
+        if (data["alternate_greetings"] is not null and not JsonArray)
+            errors.Add("alternate_greetings must be an array");
+        if (data["character_book"] is not null and not JsonObject)
+            errors.Add("character_book must be an object");
+        if (data["name"] is null) warnings.Add("no name");
         var psi = CardDocument.Text(data["post_history_instructions"]);
         if (!string.IsNullOrEmpty(psi) && !psi.Contains("{{original}}", StringComparison.OrdinalIgnoreCase))
-            issues.Add("post_history_instructions lacks {{original}}");
+            warnings.Add("post_history_instructions lacks {{original}}");
         var sp = CardDocument.Text(data["system_prompt"]);
         if (!string.IsNullOrEmpty(sp) && !sp.Contains("{{original}}", StringComparison.OrdinalIgnoreCase))
-            issues.Add("system_prompt lacks {{original}}");
-        return issues;
+            warnings.Add("system_prompt lacks {{original}}");
+        return (errors, warnings);
     }
 
     private void About_Click(object sender, RoutedEventArgs e) =>

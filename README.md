@@ -79,8 +79,13 @@ Built with **.NET 8 / WPF** and [AvalonEdit](https://github.com/icsharpcode/Aval
 - **Convert** between v2 and v3. Converting v3→v2 stashes v3-only fields under
   `data.extensions.ccv3` instead of destroying them; saving a v3 card as PNG
   additionally writes a `chara` backfill chunk so v2-only frontends can read it.
-- **Nothing is written until you Save** (Ctrl+S) or **Export As…** (Ctrl+Shift+S),
-  which can re-target the format (PNG ↔ CHARX ↔ JSON).
+- **Nothing is written until you Save** (Ctrl+S). Edits live in a working copy
+  that keeps every field and the Raw JSON view in agreement; **Edit → Revert
+  field edit** restores the current field to its value at load time. Save first
+  validates the card (broken structure blocks the write) and asks for
+  confirmation before overwriting the file that was loaded. **Export As…**
+  (Ctrl+Shift+S) writes a new file without touching the loaded card, and can
+  re-target the format (PNG ↔ CHARX ↔ JSON).
 - Unknown PNG chunks and all `extensions` data survive every round-trip.
 
 ## Build & run
