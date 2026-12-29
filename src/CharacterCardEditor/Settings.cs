@@ -13,6 +13,7 @@ namespace CharacterCardEditor;
 public static class AppSettings
 {
     public static string? StLocation { get; private set; }
+    public static List<string> RecentFiles { get; private set; } = new();
 
     private static string SettingsPath =>
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
@@ -27,6 +28,9 @@ public static class AppSettings
             var node = JsonNode.Parse(File.ReadAllText(SettingsPath));
             StLocation = node?["stLocation"]?.GetValue<string>();
             if (StLocation is not null && !Directory.Exists(StLocation)) StLocation = null;
+            RecentFiles = node?["recentFiles"]?.AsArray()
+                .Select(n => n?.GetValue<string>() ?? "")
+                .Where(s => s.Length > 0).Take(5).ToList() ?? new List<string>();
         }
         catch
         {
@@ -53,18 +57,37 @@ public static class AppSettings
             : (false, $"not a SillyTavern install — missing: {string.Join(", ", missing)}");
     }
 
+    private static void Save()
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(SettingsPath)!);
+        var json = JsonSerializer.Serialize(new { stLocation = StLocation, recentFiles = RecentFiles });
+        File.WriteAllText(SettingsPath, json, new UTF8Encoding(false));
+    }
+
     public static void SetStLocation(string folder)
     {
         StLocation = folder;
-        Directory.CreateDirectory(Path.GetDirectoryName(SettingsPath)!);
-        var json = JsonSerializer.Serialize(new { stLocation = StLocation });
-        File.WriteAllText(SettingsPath, json, new UTF8Encoding(false));
+        Save();
     }
 
     public static void RemoveStLocation()
     {
         StLocation = null;
-        try { if (File.Exists(SettingsPath)) File.Delete(SettingsPath); }
-        catch { /* best effort */ }
+        Save(); // forget only the location — recent history stays
+    }
+
+    /// <summary>Remembers an opened card (most recent first, max 5).</summary>
+    public static void AddRecent(string path)
+    {
+        RecentFiles.RemoveAll(p => p.Equals(path, StringComparison.OrdinalIgnoreCase));
+        RecentFiles.Insert(0, path);
+        if (RecentFiles.Count > 5) RecentFiles.RemoveRange(5, RecentFiles.Count - 5);
+        Save();
+    }
+
+    public static void ClearRecent()
+    {
+        RecentFiles.Clear();
+        Save();
     }
 }

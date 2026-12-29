@@ -100,6 +100,10 @@ with the .NET 8 Desktop Runtime (or self-contained).
 
 Or File → Open (Ctrl+O). Drag-and-drop and file associations are on the roadmap.
 
+**File → Recent** keeps the 5 most recently opened cards (click one to open
+it); *Clear Recent History* empties the list. It is stored in
+`%APPDATA%\CharacterCardEditor\settings.json` alongside the ST location.
+
 ## Specs implemented
 
 - [Character Card Spec v2](https://github.com/malfoyslastname/character-card-spec-v2) — TavernCardV2

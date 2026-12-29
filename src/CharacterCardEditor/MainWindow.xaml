@@ -51,6 +51,9 @@
             <MenuItem Header="_File">
                 <MenuItem Header="_Open Card..." InputGestureText="Ctrl+O" Click="OpenCard_Click"/>
                 <Separator/>
+                <MenuItem Header="_Recent" x:Name="RecentMenu" ToolTip="The 5 most recently opened cards"/>
+                <MenuItem Header="Clear Recent History" x:Name="ClearRecentItem" Click="ClearRecent_Click"/>
+                <Separator/>
                 <MenuItem Header="_Save" InputGestureText="Ctrl+S" Click="SaveCard_Click"/>
                 <MenuItem Header="Export _As..." InputGestureText="Ctrl+Shift+S" Click="ExportCard_Click"/>
                 <Separator/>

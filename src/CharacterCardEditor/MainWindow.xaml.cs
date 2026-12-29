@@ -37,6 +37,7 @@ public partial class MainWindow : Window
         Editor.Document.TextChanged += (_, _) => { if (!_suppressDirty) MarkDirty(); };
         _searchPanel = SearchPanel.Install(Editor);
         _searchPanel.Close();
+        RebuildRecentMenu();
 
         // open a card passed on the command line
         var args = Environment.GetCommandLineArgs();
@@ -84,6 +85,8 @@ public partial class MainWindow : Window
             BuildFieldButtons();
             SelectField(null); // selects Raw JSON first? no — select Name if present else first
             UpdateStatus();
+            AppSettings.AddRecent(path);
+            RebuildRecentMenu();
             MaybeOfferStLocation();
         }
         catch (Exception ex)
@@ -91,6 +94,43 @@ public partial class MainWindow : Window
             MessageBox.Show(this, $"Could not open card:\n{ex.Message}", "Open failed",
                 MessageBoxButton.OK, MessageBoxImage.Error);
         }
+    }
+
+    private void RebuildRecentMenu()
+    {
+        RecentMenu.Items.Clear();
+        foreach (var p in AppSettings.RecentFiles)
+        {
+            var mi = new MenuItem
+            {
+                Header = Path.GetFileName(p),
+                ToolTip = p,
+                Tag = p,
+            };
+            mi.Click += RecentItem_Click;
+            RecentMenu.Items.Add(mi);
+        }
+        bool any = AppSettings.RecentFiles.Count > 0;
+        RecentMenu.IsEnabled = any;
+        ClearRecentItem.IsEnabled = any;
+    }
+
+    private void RecentItem_Click(object sender, RoutedEventArgs e)
+    {
+        if ((sender as MenuItem)?.Tag is not string path) return;
+        if (!File.Exists(path))
+        {
+            StatusText.Text = $"Recent file no longer exists: {path}";
+            return;
+        }
+        OpenCard(path);
+    }
+
+    private void ClearRecent_Click(object sender, RoutedEventArgs e)
+    {
+        AppSettings.ClearRecent();
+        RebuildRecentMenu();
+        StatusText.Text = "Recent history cleared.";
     }
 
     private string? AskOpenPath()
