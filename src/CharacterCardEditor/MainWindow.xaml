@@ -87,6 +87,9 @@
                 <MenuItem x:Name="ExtractionModeItem" Header="_Extraction Mode" IsCheckable="True"
                           Click="ExtractionMode_Click"
                           ToolTip="Browse media linked from the card's messages"/>
+                <MenuItem x:Name="SelectionModeItem" Header="_Selection Mode" IsCheckable="True"
+                          Click="SelectionMode_Click"
+                          ToolTip="Browse character cards as a gallery: double-click opens, right-click for Edit / Extract Media"/>
                 <Separator/>
                 <MenuItem Header="_New v2 from current" Click="NewV2_Click"/>
                 <MenuItem Header="_New v3 from current" Click="NewV3_Click"/>
@@ -100,15 +103,43 @@
             </MenuItem>
         </Menu>
 
-        <!-- ================= Status bar ================= -->
-        <StatusBar DockPanel.Dock="Bottom" Background="#FF2B2D31" Foreground="#FFC9CCD1" Padding="8,4">
-            <StatusBarItem>
-                <TextBlock x:Name="StatusText" Text="Open a card to begin (File → Open, Ctrl+O)"/>
-            </StatusBarItem>
-        </StatusBar>
+        <!-- ================= Status bar (Selection mode adds page nav to it) ================= -->
+        <Border x:Name="StatusBarBar" DockPanel.Dock="Bottom" Background="#FF2B2D31" Padding="8,4">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <StackPanel x:Name="SelNavLeft" Orientation="Horizontal" Visibility="Collapsed"
+                            VerticalAlignment="Center">
+                    <TextBlock Text="Cards per page:" VerticalAlignment="Center" Margin="0,0,6,0"
+                               Foreground="#FFC9CCD1"/>
+                    <ComboBox x:Name="PerPageCombo" Width="64" SelectionChanged="PerPageChanged">
+                        <ComboBoxItem IsSelected="True">50</ComboBoxItem>
+                        <ComboBoxItem>100</ComboBoxItem>
+                        <ComboBoxItem>150</ComboBoxItem>
+                        <ComboBoxItem>200</ComboBoxItem>
+                    </ComboBox>
+                </StackPanel>
+                <StackPanel x:Name="SelPageNav" Grid.Column="1" Orientation="Horizontal"
+                            HorizontalAlignment="Center" Visibility="Collapsed">
+                    <Button x:Name="SelPageUp" Content="▲" Padding="10,2" Click="SelPageUp_Click"
+                            ToolTip="Previous page"/>
+                    <TextBlock x:Name="PageNavText" Text="Page 1 / 1" VerticalAlignment="Center"
+                               FontWeight="SemiBold" Margin="10,0" Foreground="#FFC9CCD1"/>
+                    <Button x:Name="SelPageDown" Content="▼" Padding="10,2" Click="SelPageDown_Click"
+                            ToolTip="Next page"/>
+                </StackPanel>
+                <TextBlock x:Name="StatusText" Grid.Column="2" HorizontalAlignment="Right"
+                           Foreground="#FFC9CCD1" TextTrimming="CharacterEllipsis"
+                           Text="Open a card to begin (File → Open, Ctrl+O)"/>
+            </Grid>
+        </Border>
 
         <!-- ================= Body ================= -->
         <Grid Margin="6">
+            <Grid x:Name="EditBody">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="300"/>
                 <ColumnDefinition Width="*"/>
@@ -221,6 +252,38 @@
                                Foreground="#FFC9CCD1" Margin="12" VerticalAlignment="Top"
                                FontFamily="Consolas" FontSize="12"/>
                     <wv2:WebView2 x:Name="MediaWeb" Visibility="Collapsed"/>
+                </Grid>
+            </DockPanel>
+            </Grid>
+
+            <!-- ================= Selection mode ================= -->
+            <DockPanel x:Name="SelectionPane" Visibility="Collapsed">
+                <!-- Top bar: major settings (directory buttons on the right) -->
+                <Border DockPanel.Dock="Top" Background="#FF2B2D31" BorderBrush="#FF3C3F44"
+                        BorderThickness="1" CornerRadius="4" Padding="8,6" Margin="0,0,0,4">
+                    <DockPanel>
+                        <StackPanel DockPanel.Dock="Right" Orientation="Vertical">
+                            <Button Style="{StaticResource FieldButton}" Content="Set Card Directory"
+                                    Click="SetCardDir_Click" HorizontalAlignment="Stretch" Padding="12,3"
+                                    ToolTip="Browse to a folder of character cards"/>
+                            <Button Style="{StaticResource FieldButton}" Content="ST Working Directory"
+                                    Click="StWorkingDir_Click" Margin="0,6,0,0" Padding="12,3"
+                                    ToolTip="Use the working card cache of a SillyTavern user (data\user\characters)"/>
+                        </StackPanel>
+                        <TextBlock x:Name="SelectionDirText" Text="No card directory set."
+                                   VerticalAlignment="Center" Foreground="#FFBBBBBB" TextWrapping="Wrap"/>
+                    </DockPanel>
+                </Border>
+
+                <!-- Gallery -->
+                <Grid>
+                    <TextBlock x:Name="SelectionNote" Text=""
+                               HorizontalAlignment="Center" VerticalAlignment="Center"
+                               Foreground="#FF808080" FontSize="15" TextWrapping="Wrap" Margin="24"/>
+                    <TextBlock x:Name="SelectionList" Visibility="Collapsed" TextWrapping="Wrap"
+                               Foreground="#FFC9CCD1" Margin="12" VerticalAlignment="Top"
+                               FontFamily="Consolas" FontSize="12"/>
+                    <wv2:WebView2 x:Name="SelectionWeb" Visibility="Collapsed"/>
                 </Grid>
             </DockPanel>
         </Grid>

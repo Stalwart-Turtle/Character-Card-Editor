@@ -51,6 +51,19 @@ Built with **.NET 8 / WPF** and [AvalonEdit](https://github.com/icsharpcode/Aval
   same `(prefix)-(designation).<ext>` naming used by Batch Save. Only media
   links that were actually saved are rewritten; surrounding markdown/HTML
   and any other links stay untouched.
+- **Selection mode** (Card menu): a full-area card browser. *Set Card
+  Directory* browses any folder; *ST Working Directory* jumps to your
+  SillyTavern character cache (`data\<user>\characters` — offers to set the
+  ST location first, asks which user folder when there are several, and
+  remembers the choice until the ST location is removed). The folder is
+  scanned with a fast header walk (PNGs carrying a `chara`/`ccv3` chunk,
+  `.charx` and card `.json` files), so a cache of 1,100+ cards lists in
+  under a second. Cards render as uniform 2:3 letterboxed tiles — eight per
+  row at the default window size, twelve per row maximized on 1920x1080.
+  The bottom bar holds a per-page dropdown (50/100/150/200) and a
+  ▲ Page X / Y ▼ navigator. Double-click a card to open it in Edit mode;
+  right-click offers *Edit* or *Extract Media* (opens the card and switches
+  straight to Extraction mode).
 - **Rendered previews** (read-only) in the info bar toggle:
   - *First Message / Alternate Greetings / Group-Only Greetings* get an
     **Edit / Display** toggle. Display renders the message the way

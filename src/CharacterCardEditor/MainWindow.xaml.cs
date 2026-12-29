@@ -666,22 +666,33 @@ public partial class MainWindow : Window
 
     // ================= Extraction mode =================
 
-    private bool _extractionMode;
+    private enum EditorMode { Edit, Extraction, Selection }
+    private EditorMode _mode = EditorMode.Edit;
     private bool _mediaWebReady;
     private bool _mediaWebBroken;
     private List<MediaScanner.Item> _scanItems = new(); // last scan, for Batch Save
     private string _scanWhere = "";                     // "messages" or "creator notes" (for refresh)
 
-    private void EditMode_Click(object sender, RoutedEventArgs e) => SetMode(extraction: false);
-    private void ExtractionMode_Click(object sender, RoutedEventArgs e) => SetMode(extraction: true);
+    private void EditMode_Click(object sender, RoutedEventArgs e) => SetMode(EditorMode.Edit);
+    private void ExtractionMode_Click(object sender, RoutedEventArgs e) => SetMode(EditorMode.Extraction);
+    private void SelectionMode_Click(object sender, RoutedEventArgs e) => SetMode(EditorMode.Selection);
 
-    /// <summary>Swaps the left field buttons and the right pane between the normal
-    /// editing UI and the read-only media gallery.</summary>
-    private void SetMode(bool extraction)
+    /// <summary>Swaps the panes between the normal editing UI, the read-only media
+    /// gallery (Extraction), and the full-area card browser (Selection).</summary>
+    private void SetMode(EditorMode mode)
     {
-        _extractionMode = extraction;
-        EditModeItem.IsChecked = !extraction;
+        _mode = mode;
+        bool extraction = mode == EditorMode.Extraction;
+        bool sel = mode == EditorMode.Selection;
+        EditModeItem.IsChecked = mode == EditorMode.Edit;
         ExtractionModeItem.IsChecked = extraction;
+        SelectionModeItem.IsChecked = sel;
+
+        EditBody.Visibility = sel ? Visibility.Collapsed : Visibility.Visible;
+        SelectionPane.Visibility = sel ? Visibility.Visible : Visibility.Collapsed;
+        StatusBarBar.Height = sel ? 34 : double.NaN;
+        SelNavLeft.Visibility = sel ? Visibility.Visible : Visibility.Collapsed;
+        SelPageNav.Visibility = sel ? Visibility.Visible : Visibility.Collapsed;
         FieldButtonsArea.Visibility = extraction ? Visibility.Collapsed : Visibility.Visible;
         ExtractionButtons.Visibility = extraction ? Visibility.Visible : Visibility.Collapsed;
         EditPane.Visibility = extraction ? Visibility.Collapsed : Visibility.Visible;
@@ -696,6 +707,7 @@ public partial class MainWindow : Window
                   "to scan for linked media.";
             ExtractionNote.Visibility = Visibility.Visible;
         }
+        if (sel) _ = EnterSelectionAsync();
     }
 
     private async void ExtractMedia_Click(object sender, RoutedEventArgs e)
@@ -786,6 +798,306 @@ public partial class MainWindow : Window
         }
     }
 
+    // ================= Selection mode =================
+
+    private string? _selDir;
+    private string? _selScannedDir;
+    private List<string> _selFiles = new();
+    private int _selPage = 1;
+    private int _selPerPage = 50;
+    private bool _selWebReady;
+    private bool _selWebBroken;
+    private bool _selMsgHooked;
+
+    private const string CardVirtualHost = "cardassets.local";
+
+    private async Task EnterSelectionAsync()
+    {
+        if (_selDir is null && AppSettings.LastSelectionDir is { } remembered && Directory.Exists(remembered))
+            _selDir = remembered;
+        UpdateSelDirText();
+
+        if (_selDir is null)
+        {
+            SelectionNote.Text = "Set a card directory (top right) or use the ST Working Directory button to browse cards.";
+            SelectionNote.Visibility = Visibility.Visible;
+            SelectionList.Visibility = Visibility.Collapsed;
+            SelectionWeb.Visibility = Visibility.Collapsed;
+            return;
+        }
+        await EnsureSelectionWebAsync();
+        if (_selScannedDir == _selDir) await RenderSelectionPageAsync();
+        else await ScanSelectionDirectoryAsync();
+    }
+
+    private async Task ScanSelectionDirectoryAsync()
+    {
+        string dir = _selDir!;
+        SelectionNote.Text = "Scanning for character cards…";
+        SelectionNote.Visibility = Visibility.Visible;
+        SelectionList.Visibility = Visibility.Collapsed;
+        SelectionWeb.Visibility = Visibility.Collapsed;
+        List<string> files;
+        try
+        {
+            files = await Task.Run(() => CardScanner.Scan(dir));
+        }
+        catch (Exception ex)
+        {
+            SelectionNote.Text = $"Scan failed: {ex.Message}";
+            SelectionNote.Visibility = Visibility.Visible;
+            return;
+        }
+        _selFiles = files;
+        _selScannedDir = dir;
+        _selPage = 1;
+        await RenderSelectionPageAsync();
+    }
+
+    private async Task RenderSelectionPageAsync()
+    {
+        if (_selDir is null) return;
+        if (_selFiles.Count == 0)
+        {
+            SelectionNote.Text = "No Character Cards found";
+            SelectionNote.Visibility = Visibility.Visible;
+            SelectionList.Visibility = Visibility.Collapsed;
+            SelectionWeb.Visibility = Visibility.Collapsed;
+            PageNavText.Text = "Page 1 / 1";
+            return;
+        }
+        int totalPages = Math.Max(1, (int)Math.Ceiling(_selFiles.Count / (double)_selPerPage));
+        _selPage = Math.Clamp(_selPage, 1, totalPages);
+        var slice = _selFiles.Skip((_selPage - 1) * _selPerPage).Take(_selPerPage).ToList();
+        PageNavText.Text = $"Page {_selPage} / {totalPages}";
+        UpdateSelDirText();
+
+        if (_selWebBroken)
+        {
+            SelectionList.Text = string.Join("\n", slice);
+            SelectionList.Visibility = Visibility.Visible;
+            SelectionWeb.Visibility = Visibility.Collapsed;
+            SelectionNote.Visibility = Visibility.Collapsed;
+            return;
+        }
+        await EnsureSelectionWebAsync();
+        if (_selWebBroken)
+        {
+            SelectionList.Text = string.Join("\n", slice);
+            SelectionList.Visibility = Visibility.Visible;
+            SelectionWeb.Visibility = Visibility.Collapsed;
+            SelectionNote.Visibility = Visibility.Collapsed;
+            return;
+        }
+        SelectionNote.Visibility = Visibility.Collapsed;
+        SelectionList.Visibility = Visibility.Collapsed;
+        SelectionWeb.Visibility = Visibility.Visible;
+        SelectionWeb.NavigateToString(CardGallery.BuildPage(slice));
+    }
+
+    private void UpdateSelDirText()
+    {
+        SelectionDirText.Text = _selDir is null
+            ? "No card directory set."
+            : $"{_selDir} — {_selFiles.Count} card(s)";
+    }
+
+    private void SelPageUp_Click(object sender, RoutedEventArgs e)
+    { if (_mode != EditorMode.Selection) return; _selPage++; _ = RenderSelectionPageAsync(); }
+
+    private void SelPageDown_Click(object sender, RoutedEventArgs e)
+    { if (_mode != EditorMode.Selection) return; _selPage--; _ = RenderSelectionPageAsync(); }
+
+    private void PerPageChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_mode != EditorMode.Selection) return;
+        if (PerPageCombo.SelectedItem is not ComboBoxItem item) return;
+        if (int.TryParse(item.Content?.ToString(), out int n) && n > 0) _selPerPage = n;
+        _selPage = 1;
+        _ = RenderSelectionPageAsync();
+    }
+
+    private void SetCardDir_Click(object sender, RoutedEventArgs e)
+    {
+        var dlg = new Microsoft.Win32.OpenFolderDialog
+        {
+            Title = "Select a card directory to browse",
+            InitialDirectory = Directory.Exists(_selDir) ? _selDir
+                : _doc is null ? null : Path.GetDirectoryName(_doc.SourcePath),
+        };
+        if (dlg.ShowDialog(this) != true) return;
+        SetSelectionDirectory(dlg.FolderName);
+    }
+
+    private void StWorkingDir_Click(object sender, RoutedEventArgs e)
+    {
+        if (!EnsureStLocationForSelection()) return;
+        string dataDir = Path.Combine(AppSettings.StLocation!, "data");
+        // Underscore-prefixed folders (_cache, _storage, …) are ST internal state,
+        // not users — some of them happen to contain a characters folder too.
+        var users = Directory.GetDirectories(dataDir)
+            .Where(d => !Path.GetFileName(d).StartsWith("_", StringComparison.Ordinal) &&
+                        Directory.Exists(Path.Combine(d, "characters")))
+            .Select(d => Path.GetFileName(d)!)
+            .OrderBy(n => n, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+        if (users.Count == 0)
+        {
+            MessageBox.Show(this, $"No user card caches found in {dataDir}.",
+                "ST Working Directory", MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+        string? user = AppSettings.StUser;
+        if (user is null || !users.Contains(user, StringComparer.OrdinalIgnoreCase))
+        {
+            if (users.Count == 1) user = users[0];
+            else user = AskStUser(users);
+            if (user is null) return;
+            AppSettings.SetStUser(user);
+        }
+        SetSelectionDirectory(Path.Combine(dataDir, user, "characters"));
+    }
+
+    /// <summary>Selection mode needs an ST location; offer to set one, and report
+    /// 'No ST installation set' when that doesn't happen.</summary>
+    private bool EnsureStLocationForSelection()
+    {
+        if (AppSettings.StLocation is not null) return true;
+        var r = MessageBox.Show(this,
+            "A SillyTavern installation location is not set, so its working card cache can't be used.\n\n" +
+            "Set it now?",
+            "ST Working Directory", MessageBoxButton.YesNo, MessageBoxImage.Question);
+        if (r != MessageBoxResult.Yes)
+        {
+            MessageBox.Show(this, "No ST installation set", "ST Working Directory",
+                MessageBoxButton.OK, MessageBoxImage.Warning);
+            return false;
+        }
+        if (!SetStLocationFlow())
+        {
+            MessageBox.Show(this, "No ST installation set", "ST Working Directory",
+                MessageBoxButton.OK, MessageBoxImage.Warning);
+            return false;
+        }
+        return true;
+    }
+
+    private string? AskStUser(List<string> users)
+    {
+        var dlg = new Window
+        {
+            Title = "Select user card cache",
+            Width = 460, Height = 230,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            Owner = this, ResizeMode = ResizeMode.NoResize,
+            Background = System.Windows.Media.Brushes.White,
+        };
+        var panel = new StackPanel { Margin = new Thickness(16) };
+        panel.Children.Add(new TextBlock
+        {
+            Text = "Multiple SillyTavern users were found. Which user's character cache should Selection mode browse?",
+            TextWrapping = TextWrapping.Wrap,
+        });
+        var combo = new ComboBox { Margin = new Thickness(0, 10, 0, 0) };
+        foreach (var u in users) combo.Items.Add(u);
+        combo.SelectedIndex = 0;
+        panel.Children.Add(combo);
+        var buttons = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            HorizontalAlignment = HorizontalAlignment.Right,
+            Margin = new Thickness(0, 16, 0, 0),
+        };
+        var ok = new Button { Content = "OK", IsDefault = true, Padding = new Thickness(18, 4, 18, 4), Margin = new Thickness(0, 0, 8, 0) };
+        var cancel = new Button { Content = "Cancel", IsCancel = true, Padding = new Thickness(18, 4, 18, 4) };
+        buttons.Children.Add(ok);
+        buttons.Children.Add(cancel);
+        panel.Children.Add(buttons);
+        dlg.Content = panel;
+        ok.Click += (_, _) => dlg.DialogResult = true;
+        return dlg.ShowDialog() == true ? combo.SelectedItem as string : null;
+    }
+
+    private void SetSelectionDirectory(string path)
+    {
+        _selDir = path;
+        _selScannedDir = null;
+        AppSettings.SetLastSelectionDir(path);
+        UpdateSelDirText();
+        ApplyMappingToViews();
+        _ = ScanSelectionDirectoryAsync();
+    }
+
+    private async Task EnsureSelectionWebAsync()
+    {
+        if (_selWebReady || _selWebBroken) return;
+        try
+        {
+            var userData = Path.Combine(Path.GetTempPath(), "CharacterCardEditor.WebView2Sel",
+                $"{Environment.ProcessId}_{Guid.NewGuid():N}"[..20]);
+            var env = await CoreWebView2Environment.CreateAsync(null, userData);
+            var init = SelectionWeb.EnsureCoreWebView2Async(env);
+            var done = await Task.WhenAny(init, Task.Delay(TimeSpan.FromSeconds(10)));
+            if (done != init)
+                throw new TimeoutException("WebView2 did not start within 10 seconds");
+            await init; // propagate real errors
+            SelectionWeb.CoreWebView2.Settings.AreDevToolsEnabled = false;
+            SelectionWeb.CoreWebView2.Settings.AreDefaultContextMenusEnabled = false; // custom menu below
+            if (!_selMsgHooked)
+            {
+                _selMsgHooked = true;
+                SelectionWeb.CoreWebView2.WebMessageReceived += OnSelectionWebMessage;
+            }
+            _selWebReady = true;
+            ApplyMapping(SelectionWeb.CoreWebView2);
+        }
+        catch (Exception ex)
+        {
+            _selWebBroken = true;
+            StatusText.Text = $"WebView2 unavailable ({ex.Message.Split('\n')[0]}) — cards listed as paths.";
+        }
+    }
+
+    private void OnSelectionWebMessage(object? sender, CoreWebView2WebMessageReceivedEventArgs e)
+    {
+        try
+        {
+            using var json = System.Text.Json.JsonDocument.Parse(e.WebMessageAsJson);
+            if (!json.RootElement.TryGetProperty("a", out var act)) return;
+            string action = act.GetString() ?? "";
+            string path = json.RootElement.TryGetProperty("p", out var p) ? p.GetString() ?? "" : "";
+            if (path.Length == 0 || !File.Exists(path)) return;
+            if (action == "open") { OpenCard(path); SetMode(EditorMode.Edit); }
+            else if (action == "ctx") ShowSelectionContextMenu(path);
+        }
+        catch { /* ignore malformed messages */ }
+    }
+
+    private void ShowSelectionContextMenu(string path)
+    {
+        var cm = new ContextMenu();
+        var edit = new MenuItem { Header = "Edit" };
+        edit.Click += (_, _) => { OpenCard(path); SetMode(EditorMode.Edit); };
+        var extract = new MenuItem { Header = "Extract Media" };
+        extract.Click += (_, _) => { OpenCard(path); SetMode(EditorMode.Extraction); };
+        cm.Items.Add(edit);
+        cm.Items.Add(extract);
+        cm.Placement = System.Windows.Controls.Primitives.PlacementMode.Relative;
+        cm.PlacementTarget = SelectionWeb;
+        if (GetCursorPos(out var pt))
+        {
+            var origin = SelectionWeb.PointToScreen(new Point(0, 0));
+            cm.PlacementRectangle = new Rect(pt.X - origin.X, pt.Y - origin.Y, 0, 0);
+        }
+        cm.IsOpen = true;
+    }
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern bool GetCursorPos(out POINTLP pt);
+
+    [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+    private struct POINTLP { public int X; public int Y; }
+
     // ================= SillyTavern location =================
 
     private const string StVirtualHost = "stassets.local";
@@ -819,6 +1131,7 @@ public partial class MainWindow : Window
     {
         if (HtmlWeb.CoreWebView2 is not null) ApplyMapping(HtmlWeb.CoreWebView2);
         if (MediaWeb.CoreWebView2 is not null) ApplyMapping(MediaWeb.CoreWebView2);
+        if (SelectionWeb.CoreWebView2 is not null) ApplyMapping(SelectionWeb.CoreWebView2);
     }
 
     private void ApplyMapping(CoreWebView2 core)
@@ -828,10 +1141,16 @@ public partial class MainWindow : Window
             if (StPublicDir is null) core.ClearVirtualHostNameToFolderMapping(StVirtualHost);
             else core.SetVirtualHostNameToFolderMapping(StVirtualHost, StPublicDir,
                 CoreWebView2HostResourceAccessKind.Allow);
+
+            if (_selDir is not null && Directory.Exists(_selDir))
+                core.SetVirtualHostNameToFolderMapping(CardVirtualHost, _selDir,
+                    CoreWebView2HostResourceAccessKind.Allow);
+            else
+                core.ClearVirtualHostNameToFolderMapping(CardVirtualHost);
         }
         catch (Exception ex)
         {
-            StatusText.Text = $"ST media mapping failed: {ex.Message.Split('\n')[0]}";
+            StatusText.Text = $"Media mapping failed: {ex.Message.Split('\n')[0]}";
         }
     }
 
@@ -862,7 +1181,7 @@ public partial class MainWindow : Window
     private void RemoveStLocation_Click(object sender, RoutedEventArgs e)
     {
         if (!ConfirmRemoveStLocation()) return;
-        AppSettings.RemoveStLocation();
+        AppSettings.RemoveStLocation(); // also clears the remembered ST user cache
         StatusText.Text = "SillyTavern location removed — localized cards' media will no longer resolve.";
         ApplyMappingToViews();
         RefreshLocalMediaViews();
@@ -924,7 +1243,7 @@ public partial class MainWindow : Window
     private void RefreshLocalMediaViews()
     {
         if (_htmlMode) _ = ShowHtmlViewAsync();
-        else if (_extractionMode && _scanItems.Count > 0)
+        else if (_mode == EditorMode.Extraction && _scanItems.Count > 0)
         {
             if (_scanWhere == "creator notes") ExtractCnMedia_Click(this, new RoutedEventArgs());
             else ExtractMedia_Click(this, new RoutedEventArgs());

@@ -14,6 +14,11 @@ public static class AppSettings
 {
     public static string? StLocation { get; private set; }
     public static List<string> RecentFiles { get; private set; } = new();
+    /// <summary>The SillyTavern user whose characters folder is the working card cache
+    /// (Selection mode). Remembered until the ST location is removed.</summary>
+    public static string? StUser { get; private set; }
+    /// <summary>Last directory browsed in Selection mode.</summary>
+    public static string? LastSelectionDir { get; private set; }
 
     private static string SettingsPath =>
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
@@ -31,6 +36,8 @@ public static class AppSettings
             RecentFiles = node?["recentFiles"]?.AsArray()
                 .Select(n => n?.GetValue<string>() ?? "")
                 .Where(s => s.Length > 0).Take(5).ToList() ?? new List<string>();
+            StUser = node?["stUser"]?.GetValue<string>();
+            LastSelectionDir = node?["lastSelectionDir"]?.GetValue<string>();
         }
         catch
         {
@@ -60,7 +67,8 @@ public static class AppSettings
     private static void Save()
     {
         Directory.CreateDirectory(Path.GetDirectoryName(SettingsPath)!);
-        var json = JsonSerializer.Serialize(new { stLocation = StLocation, recentFiles = RecentFiles });
+        var json = JsonSerializer.Serialize(
+            new { stLocation = StLocation, recentFiles = RecentFiles, stUser = StUser, lastSelectionDir = LastSelectionDir });
         File.WriteAllText(SettingsPath, json, new UTF8Encoding(false));
     }
 
@@ -73,7 +81,20 @@ public static class AppSettings
     public static void RemoveStLocation()
     {
         StLocation = null;
-        Save(); // forget only the location — recent history stays
+        StUser = null; // the remembered working cache goes with it
+        Save(); // recent history and the browsed directory stay
+    }
+
+    public static void SetStUser(string? user)
+    {
+        StUser = user;
+        Save();
+    }
+
+    public static void SetLastSelectionDir(string? dir)
+    {
+        LastSelectionDir = dir;
+        Save();
     }
 
     /// <summary>Remembers an opened card (most recent first, max 5).</summary>
