@@ -1,3 +1,4 @@
+using System;
 using System.IO;
 using System.Net;
 using System.Text;
@@ -51,28 +52,42 @@ public static class MediaScanner
     {
         var items = new List<Item>();
         for (int m = 0; m < messages.Count; m++)
-        {
-            string msg = messages[m] ?? "";
-            int n = 0;
-            foreach (Match match in MediaRx.Matches(msg))
-            {
-                string? url = match.Groups["md"].Success ? match.Groups["md"].Value
-                            : match.Groups["img"].Success ? match.Groups["img"].Value
-                            : match.Groups["ext"].Value;
-                if (string.IsNullOrWhiteSpace(url)) continue;
-                // data: URIs are self-contained, not linked media; protocol-relative
-                // URLs belong to a CDN, not the ST install.
-                if (url.StartsWith("data:", StringComparison.OrdinalIgnoreCase) ||
-                    url.StartsWith("//", StringComparison.Ordinal)) continue;
-                bool isLocal = !url.StartsWith("http://", StringComparison.OrdinalIgnoreCase) &&
-                               !url.StartsWith("https://", StringComparison.OrdinalIgnoreCase);
-                // markdown-embedded / <img> links default to image; bare URLs always
-                // carry a known media extension.
-                Kind kind = KindOfExtension(url) ?? Kind.Image;
-                items.Add(new Item($"{m + 1:00}-{++n:00}", url, kind, isLocal));
-            }
-        }
+            Collect(messages[m], items, n => $"{m + 1:00}-{n:00}");
         return items;
+    }
+
+    /// <summary>
+    /// Scans the Creator's Notes (often HTML with linked media). Items get
+    /// designations CN-01, CN-02, ... in order of appearance.
+    /// </summary>
+    public static List<Item> ScanCreatorNotes(string? notes)
+    {
+        var items = new List<Item>();
+        Collect(notes, items, n => $"CN-{n:00}");
+        return items;
+    }
+
+    /// <summary>Shared matcher: every linked image/video/audio in one text blob.</summary>
+    private static void Collect(string? text, List<Item> items, Func<int, string> designate)
+    {
+        int n = 0;
+        foreach (Match match in MediaRx.Matches(text ?? ""))
+        {
+            string? url = match.Groups["md"].Success ? match.Groups["md"].Value
+                        : match.Groups["img"].Success ? match.Groups["img"].Value
+                        : match.Groups["ext"].Value;
+            if (string.IsNullOrWhiteSpace(url)) continue;
+            // data: URIs are self-contained, not linked media; protocol-relative
+            // URLs belong to a CDN, not the ST install.
+            if (url.StartsWith("data:", StringComparison.OrdinalIgnoreCase) ||
+                url.StartsWith("//", StringComparison.Ordinal)) continue;
+            bool isLocal = !url.StartsWith("http://", StringComparison.OrdinalIgnoreCase) &&
+                           !url.StartsWith("https://", StringComparison.OrdinalIgnoreCase);
+            // markdown-embedded / <img> links default to image; bare URLs always
+            // carry a known media extension.
+            Kind kind = KindOfExtension(url) ?? Kind.Image;
+            items.Add(new Item(designate(++n), url, kind, isLocal));
+        }
     }
 
     /// <summary>

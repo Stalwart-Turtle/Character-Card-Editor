@@ -19,21 +19,25 @@ Built with **.NET 8 / WPF** and [AvalonEdit](https://github.com/icsharpcode/Aval
   Lorebook, dates, Extensions, and more.
 - **Info bar** above the editor explains each field and shows character/token
   estimates so you can see what costs prompt space.
-- **Extraction mode** (Card menu): swaps the field buttons for a
-  **Message Media Extraction** view. It scans the First Message and every
-  Alternate Greeting for linked media (markdown images, `<img>` tags, and
-  http(s) links to image/video/audio files), numbers them `01-01`, `01-02`,
-  `02-01`, … and shows a read-only gallery: square letterboxed tiles (3 per
-  row at default window size, more when wider), animated images animate,
-  videos show their first frame with a play overlay, audio shows a music
-  note.
+- **Extraction mode** (Card menu): swaps the field buttons for extraction
+  views. **Message Media Extraction** scans the First Message and every
+  Alternate Greeting; **Creator's Notes Media Extraction** scans the
+  Creator's Notes field (often HTML with linked media). Both look for linked
+  media (markdown images, `<img>` tags, and links to image/video/audio
+  files) and show a read-only gallery: square letterboxed tiles (3 per row
+  at default window size, more when wider), animated images animate, videos
+  show their first frame with a play overlay, audio shows a music note.
+  Message items are numbered `01-01`, `01-02`, `02-01`, …; Creator's Notes
+  items `CN-01`, `CN-02`, … Cards without linked media show a plain
+  *No media found* note.
   An info bar above the gallery explains the mode and hosts **Batch
   Save**: a Save-As-style dialog that asks for a destination folder and a
   file *prefix* (not a file name), then downloads every scanned item at
   original resolution as `(prefix)-(designation).<ext>` — e.g.
-  `Hunt-01-01.png`. Extensions are detected from file magic bytes, then
-  Content-Type, then the URL. Per-item saving also works via the gallery's
-  right-click menus (save image / copy).
+  `Hunt-01-01.png` for messages or `Hunt-CN-01.png` for Creator's Notes.
+  Extensions are detected from file magic bytes, then Content-Type, then the
+  URL. Per-item saving also works via the gallery's right-click menus
+  (save image / copy).
 - **Rendered previews** (read-only) in the info bar toggle:
   - *First Message / Alternate Greetings / Group-Only Greetings* get an
     **Edit / Display** toggle. Display renders the message the way

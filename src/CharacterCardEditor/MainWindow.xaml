@@ -130,6 +130,9 @@
                         <Button Style="{StaticResource FieldButton}" Content="Message Media Extraction"
                                 Click="ExtractMedia_Click"
                                 ToolTip="Scan First Message and every Alternate Greeting for linked media (images incl. animated, video, audio)"/>
+                        <Button Style="{StaticResource FieldButton}" Content="Creator's Notes Media Extraction"
+                                Click="ExtractCnMedia_Click"
+                                ToolTip="Scan Creator's Notes for linked media (images incl. animated, video, audio)"/>
                     </StackPanel>
                 </Grid>
             </DockPanel>

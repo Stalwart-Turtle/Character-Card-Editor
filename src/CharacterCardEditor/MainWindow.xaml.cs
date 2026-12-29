@@ -482,6 +482,7 @@ public partial class MainWindow : Window
     private bool _mediaWebReady;
     private bool _mediaWebBroken;
     private List<MediaScanner.Item> _scanItems = new(); // last scan, for Batch Save
+    private string _scanWhere = "";                     // "messages" or "creator notes" (for refresh)
 
     private void EditMode_Click(object sender, RoutedEventArgs e) => SetMode(extraction: false);
     private void ExtractionMode_Click(object sender, RoutedEventArgs e) => SetMode(extraction: true);
@@ -503,8 +504,8 @@ public partial class MainWindow : Window
             MediaList.Visibility = Visibility.Collapsed;
             ExtractionNote.Text = _doc is null
                 ? "Open a card first (File → Open)."
-                : "Press 'Message Media Extraction' to scan the First Message and every " +
-                  "Alternate Greeting for linked media.";
+                : "Press 'Message Media Extraction' or 'Creator's Notes Media Extraction' " +
+                  "to scan for linked media.";
             ExtractionNote.Visibility = Visibility.Visible;
         }
     }
@@ -520,13 +521,35 @@ public partial class MainWindow : Window
 
         var items = MediaScanner.Scan(messages);
         _scanItems = items;
+        _scanWhere = "messages";
         ExtractionInfoText.Text = items.Count == 0
             ? "Displaying media items in all messages sequentially."
             : $"Displaying media items in all messages sequentially — {items.Count} item(s) scanned.";
         StatusText.Text = items.Count == 0
             ? "No linked media found in First Message / Alternate Greetings."
             : $"{items.Count} media item(s) found in {messages.Count} message(s).";
+        await ShowScanResultsAsync(items);
+    }
 
+    private async void ExtractCnMedia_Click(object sender, RoutedEventArgs e)
+    {
+        if (_doc is null) { StatusText.Text = "Open a card first (File → Open)."; return; }
+
+        var items = MediaScanner.ScanCreatorNotes(CardDocument.Text(_doc.Data["creator_notes"]));
+        _scanItems = items;
+        _scanWhere = "creator notes";
+        ExtractionInfoText.Text = items.Count == 0
+            ? "Displaying media items in Creator's Notes."
+            : $"Displaying media items in Creator's Notes — {items.Count} item(s) scanned.";
+        StatusText.Text = items.Count == 0
+            ? "No linked media found in Creator's Notes."
+            : $"{items.Count} media item(s) found in Creator's Notes.";
+        await ShowScanResultsAsync(items);
+    }
+
+    /// <summary>Renders the scan results (gallery, fallback list, or 'No media found').</summary>
+    private async Task ShowScanResultsAsync(List<MediaScanner.Item> items)
+    {
         if (items.Count == 0)
         {
             ExtractionNote.Text = "No media found";
@@ -587,6 +610,13 @@ public partial class MainWindow : Window
     private string MapLocalUrl(string url)
     {
         if (StPublicDir is null) return url;
+        // Absolute / data / protocol-relative URLs are not local — leave them alone
+        // (prefixing them with the virtual host breaks them).
+        if (url.StartsWith("http://", StringComparison.OrdinalIgnoreCase) ||
+            url.StartsWith("https://", StringComparison.OrdinalIgnoreCase) ||
+            url.StartsWith("data:", StringComparison.OrdinalIgnoreCase) ||
+            url.StartsWith("//", StringComparison.Ordinal) ||
+            url.StartsWith("#", StringComparison.Ordinal)) return url;
         return $"https://{StVirtualHost}/" + url.TrimStart('/', '\\').Replace('\\', '/');
     }
 
@@ -706,7 +736,11 @@ public partial class MainWindow : Window
     private void RefreshLocalMediaViews()
     {
         if (_htmlMode) _ = ShowHtmlViewAsync();
-        else if (_extractionMode && _scanItems.Count > 0) ExtractMedia_Click(this, new RoutedEventArgs());
+        else if (_extractionMode && _scanItems.Count > 0)
+        {
+            if (_scanWhere == "creator notes") ExtractCnMedia_Click(this, new RoutedEventArgs());
+            else ExtractMedia_Click(this, new RoutedEventArgs());
+        }
     }
 
     // ================= Batch Save =================
@@ -726,7 +760,7 @@ public partial class MainWindow : Window
     {
         if (_scanItems.Count == 0)
         {
-            StatusText.Text = "Run 'Message Media Extraction' first — nothing scanned yet.";
+            StatusText.Text = "Run 'Message Media Extraction' or 'Creator's Notes Media Extraction' first — nothing scanned yet.";
             return;
         }
         var ask = AskBatchSave();
