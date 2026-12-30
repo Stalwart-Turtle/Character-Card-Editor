@@ -961,6 +961,7 @@ public partial class MainWindow : Window
     private Dictionary<string, string> _pendApplied = new(StringComparer.OrdinalIgnoreCase); // last applied (for diffs)
     private Dictionary<string, CardScanner.CardEntry> _pendingLookup = new(StringComparer.OrdinalIgnoreCase); // fuzzy-result mapping
     private bool _searchMapped; // true while _visible holds engine-mapped fuzzy results (render must not re-derive them)
+    private string? _fuzzyTerm; // term whose engine results are currently displayed (loop-break guard)
     private int _searchSourceCount; // candidates the current search ranked over (folder scan or pending list)
     private int _selPerPage = 50;
     private bool _selWebReady;
@@ -1178,9 +1179,11 @@ public partial class MainWindow : Window
                     }
                 _visible = mapped;
                 _searchMapped = true;
+                _fuzzyTerm = term;
             }
             else
             {
+                _fuzzyTerm = null; // allow the next fuzzyready to run this term
                 RecomputeVisible(); // page not indexed yet — substring fallback
             }
             UpdateSearchStats();
@@ -1417,6 +1420,7 @@ public partial class MainWindow : Window
         if (string.IsNullOrEmpty(term))
         {
             _searchMapped = false;
+            _fuzzyTerm = null;
             if (_selCards.Count > 0)
             {
                 RecomputeVisible();
@@ -1615,7 +1619,13 @@ public partial class MainWindow : Window
             if (action == "fuzzyready")
             {
                 _fuzzyReady = true;
-                if (!string.IsNullOrEmpty(SearchBox.Text)) _ = RunFuzzySearchAsync(SearchBox.Text);
+                // Re-run the active search on a fresh index — but NOT when the
+                // displayed results already are this term's: re-running would
+                // render, re-navigate, re-build and re-fire forever (the gallery
+                // 'flashing' loop).
+                if (!string.IsNullOrEmpty(SearchBox.Text) &&
+                    !(_searchMapped && _fuzzyTerm == SearchBox.Text))
+                    _ = RunFuzzySearchAsync(SearchBox.Text);
                 return;
             }
             if (action == "fuzzyerr") return; // engine build failed — substring fallback stays in charge
