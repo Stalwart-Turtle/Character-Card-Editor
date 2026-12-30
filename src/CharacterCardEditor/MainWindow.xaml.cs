@@ -42,6 +42,7 @@ public partial class MainWindow : Window
     {
         InitializeComponent();
         Current = this;
+        PendingEdits.MigrateLegacyStore();
         Editor.Document.TextChanged += (_, _) => { if (!_suppressDirty) MarkDirty(); };
         _searchPanel = SearchPanel.Install(Editor);
         _searchPanel.Close();

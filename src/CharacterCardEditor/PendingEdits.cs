@@ -1,4 +1,5 @@
 using System.IO;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -12,79 +13,101 @@ namespace CharacterCardEditor;
 /// pane — is written here keyed by the card's file path, on close, on crash
 /// handlers, and periodically while dirty. The entry is restored when the card
 /// is opened again, and removed when the card is saved in place or reverted
-/// with Revert Card. Stored in %APPDATA%\CharacterCardEditor\pending.json.
+/// with Revert Card.
+///
+/// Stored as one JSON file per card under %APPDATA%\CharacterCardEditor\pending\,
+/// named by a hash of the card's absolute path. Per-card files (rather than one
+/// JSON blob for everything) mean a flush writes only that card's entry: memory
+/// stays flat no matter how many cards carry uncommitted edits, and there is no
+/// whole-store rewrite to get slow or fail as the count grows. (The previous
+/// single-file design also had a fatal flaw: re-attaching a JsonNode that
+/// already had a parent threw, silently dropping every flush after the first.)
 /// </summary>
 public static class PendingEdits
 {
-    private static readonly Dictionary<string, JsonNode> Entries =
-        new(StringComparer.OrdinalIgnoreCase);
-    private static bool _loaded;
+    private static string StoreDir =>
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+                     "CharacterCardEditor", "pending");
 
-    private static string StorePath =>
+    private static string LegacyStorePath =>
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
                      "CharacterCardEditor", "pending.json");
 
     private static string Key(string path) => Path.GetFullPath(path).TrimEnd('\\', '/');
 
-    private static void Load()
-    {
-        if (_loaded) return;
-        _loaded = true;
-        try
-        {
-            if (!File.Exists(StorePath)) return;
-            var node = JsonNode.Parse(File.ReadAllText(StorePath));
-            if (node?["entries"] is not JsonObject entries) return;
-            foreach (var (key, value) in entries)
-                if (key.Length > 0 && value is JsonObject) Entries[key] = value;
-        }
-        catch
-        {
-            // A corrupt pending store must never prevent the app from starting.
-        }
-    }
+    private static string EntryFile(string path) =>
+        Path.Combine(StoreDir, Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(Key(path))))[..32] + ".json");
 
     /// <summary>The stored entry for <paramref name="path"/> (root/pane/field), or null.</summary>
     public static JsonNode? Get(string path)
     {
-        Load();
-        return Entries.TryGetValue(Key(path), out var entry) ? entry : null;
+        try
+        {
+            var file = EntryFile(path);
+            if (!File.Exists(file)) return null;
+            return JsonNode.Parse(File.ReadAllText(file));
+        }
+        catch
+        {
+            // A corrupt pending entry must never prevent the app from opening the card.
+            return null;
+        }
     }
 
     public static void Set(string path, JsonNode root, string pane, string field)
     {
-        Load();
-        Entries[Key(path)] = new JsonObject
-        {
-            ["root"] = root,
-            ["pane"] = pane,
-            ["field"] = field,
-        };
-        Save();
-    }
-
-    public static bool Remove(string path)
-    {
-        Load();
-        bool removed = Entries.Remove(Key(path));
-        if (removed) Save();
-        return removed;
-    }
-
-    private static void Save()
-    {
         try
         {
-            Directory.CreateDirectory(Path.GetDirectoryName(StorePath)!);
-            var entries = new JsonObject();
-            foreach (var (key, value) in Entries) entries[key] = value;
-            var tmp = StorePath + ".tmp";
-            File.WriteAllText(tmp, JsonSerializer.Serialize(new { entries }), new UTF8Encoding(false));
-            File.Move(tmp, StorePath, overwrite: true);
+            Directory.CreateDirectory(StoreDir);
+            var file = EntryFile(path);
+            var tmp = file + ".tmp";
+            File.WriteAllText(tmp, JsonSerializer.Serialize(new { root, pane, field }), new UTF8Encoding(false));
+            File.Move(tmp, file, overwrite: true);
         }
         catch
         {
             // Persistence is best effort — never throw from here.
+        }
+    }
+
+    public static bool Remove(string path)
+    {
+        try
+        {
+            var file = EntryFile(path);
+            if (!File.Exists(file)) return false;
+            File.Delete(file);
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    /// <summary>One-time migration of the old single-file store (pending.json)
+    /// into per-card files; the legacy file is deleted afterwards. Safe to call
+    /// on every startup.</summary>
+    public static void MigrateLegacyStore()
+    {
+        try
+        {
+            if (!File.Exists(LegacyStorePath)) return;
+            var node = JsonNode.Parse(File.ReadAllText(LegacyStorePath));
+            if (node?["entries"] is JsonObject entries)
+            {
+                Directory.CreateDirectory(StoreDir);
+                foreach (var (key, value) in entries)
+                {
+                    if (key.Length > 0 && value is JsonObject)
+                        File.WriteAllText(EntryFile(key), value.ToString(), new UTF8Encoding(false));
+                }
+            }
+            File.Delete(LegacyStorePath);
+        }
+        catch
+        {
+            // Migration is best effort; a broken legacy file must not block startup.
         }
     }
 }

@@ -128,8 +128,9 @@ Built with **.NET 8 / WPF** and [AvalonEdit](https://github.com/icsharpcode/Aval
   re-target the format (PNG ↔ CHARX ↔ JSON).
 - **Uncommitted edits survive restarts.** While a card has uncommitted edits,
   the working copy — including text still sitting in the edit pane — is stored
-  as a *pending edit* keyed to the card's file path
-  (`%APPDATA%\CharacterCardEditor\pending.json`): on close (File → Exit or the
+  as a *pending edit* keyed to the card's file path, one JSON file per card
+  under `%APPDATA%\CharacterCardEditor\pending\` (an older single-file
+  `pending.json` is migrated automatically): on close (File → Exit or the
   window ✕), from the crash handlers, and every 10 seconds while dirty, so a
   crash loses at most a few keystrokes. Reopening the card restores those
   edits; several cards can hold pending edits at once. The status bar then
