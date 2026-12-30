@@ -110,6 +110,7 @@
                     <ColumnDefinition Width="Auto"/>
                     <ColumnDefinition Width="*"/>
                     <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="Auto"/>
                 </Grid.ColumnDefinitions>
                 <StackPanel x:Name="SelNavLeft" Orientation="Horizontal" Visibility="Collapsed"
                             VerticalAlignment="Center">
@@ -134,6 +135,9 @@
                 <TextBlock x:Name="StatusText" Grid.Column="2" HorizontalAlignment="Right"
                            Foreground="#FFC9CCD1" TextTrimming="CharacterEllipsis"
                            Text="Open a card to begin (File → Open, Ctrl+O)"/>
+                <TextBlock x:Name="SelDirText" Grid.Column="3" HorizontalAlignment="Right"
+                           VerticalAlignment="Center" Visibility="Collapsed" Margin="16,0,0,0"
+                           Foreground="#FFBBBBBB" TextTrimming="CharacterEllipsis" Text=""/>
             </Grid>
         </Border>
 
@@ -262,7 +266,8 @@
                 <Border DockPanel.Dock="Top" Background="#FF2B2D31" BorderBrush="#FF3C3F44"
                         BorderThickness="1" CornerRadius="4" Padding="8,6" Margin="0,0,0,4">
                     <DockPanel>
-                        <StackPanel DockPanel.Dock="Right" Orientation="Vertical">
+                        <StackPanel DockPanel.Dock="Right" Orientation="Vertical" Width="260"
+                                    HorizontalAlignment="Right">
                             <Button Style="{StaticResource FieldButton}" Content="Set Card Directory"
                                     Click="SetCardDir_Click" HorizontalAlignment="Stretch" Padding="12,3"
                                     ToolTip="Browse to a folder of character cards"/>
@@ -270,8 +275,6 @@
                                     Click="StWorkingDir_Click" Margin="0,6,0,0" Padding="12,3"
                                     ToolTip="Use the working card cache of a SillyTavern user (data\user\characters)"/>
                         </StackPanel>
-                        <TextBlock x:Name="SelectionDirText" Text="No card directory set."
-                                   VerticalAlignment="Center" Foreground="#FFBBBBBB" TextWrapping="Wrap"/>
                     </DockPanel>
                 </Border>
 

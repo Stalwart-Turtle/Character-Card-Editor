@@ -696,6 +696,7 @@ public partial class MainWindow : Window
         StatusBarBar.Height = sel ? 34 : double.NaN;
         SelNavLeft.Visibility = sel ? Visibility.Visible : Visibility.Collapsed;
         SelPageNav.Visibility = sel ? Visibility.Visible : Visibility.Collapsed;
+        SelDirText.Visibility = sel ? Visibility.Visible : Visibility.Collapsed;
         FieldButtonsArea.Visibility = extraction ? Visibility.Collapsed : Visibility.Visible;
         ExtractionButtons.Visibility = extraction ? Visibility.Visible : Visibility.Collapsed;
         EditPane.Visibility = extraction ? Visibility.Collapsed : Visibility.Visible;
@@ -900,9 +901,34 @@ public partial class MainWindow : Window
 
     private void UpdateSelDirText()
     {
-        SelectionDirText.Text = _selDir is null
-            ? "No card directory set."
-            : $"{_selDir} — {_selFiles.Count} card(s)";
+        bool stWorking = IsStWorkingDir();
+        SelDirText.Text = stWorking
+            ? "ST Working Directory"
+            : _selDir is null
+                ? "No card directory set."
+                : $"{_selDir} — {_selFiles.Count} card(s)";
+        SelDirText.Foreground = stWorking
+            ? Brushes.Yellow
+            : new SolidColorBrush(Color.FromRgb(0xBB, 0xBB, 0xBB));
+        SelDirText.ToolTip = stWorking
+            ? "Currently working in the ST user card cache.  Committing edits to these cards " +
+              "WILL change the card you access on ST.  Proceed with caution."
+            : null;
+    }
+
+    /// <summary>True when the browsed directory is the ST working character
+    /// cache (data\&lt;user&gt;\characters of the remembered ST user).</summary>
+    private bool IsStWorkingDir()
+    {
+        if (_selDir is null || AppSettings.StLocation is null || AppSettings.StUser is null)
+            return false;
+        try
+        {
+            string expected = Path.GetFullPath(
+                Path.Combine(AppSettings.StLocation, "data", AppSettings.StUser, "characters"));
+            return string.Equals(Path.GetFullPath(_selDir), expected, StringComparison.OrdinalIgnoreCase);
+        }
+        catch { return false; }
     }
 
     private void SelPageUp_Click(object sender, RoutedEventArgs e)
