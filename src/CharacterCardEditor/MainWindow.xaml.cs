@@ -214,6 +214,43 @@ public partial class MainWindow : Window
 
     private void SaveCard_Click(object sender, RoutedEventArgs e) => SaveCard();
 
+    /// <summary>True when <paramref name="path"/> sits inside the ST character cache
+    /// (data/&lt;user&gt;/characters) that ST serves to the browser. An open ST page keeps
+    /// card data in memory and only re-fetches at page load, so anything written there
+    /// goes stale in ST until the page is reloaded.</summary>
+    private bool IsInStWorkingDirectory(string? path)
+    {
+        if (path is null || AppSettings.StLocation is null) return false;
+        var dataDir = Path.Combine(AppSettings.StLocation, "data");
+        var stDir = AppSettings.StUser is null
+            ? dataDir
+            : Path.Combine(dataDir, AppSettings.StUser, "characters");
+        try
+        {
+            return Path.GetFullPath(path)
+                .StartsWith(Path.GetFullPath(stDir) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    /// <summary>After a save that landed inside the ST working directory, remind the
+    /// user to reload any open ST page so it re-reads the card from disk.</summary>
+    private void NotifyStReloadIfNeeded(string path, bool localized)
+    {
+        if (!IsInStWorkingDirectory(path)) return;
+        var name = Path.GetFileName(path);
+        MessageBox.Show(this,
+            (localized
+                ? $"{name} was localized and saved over the original."
+                : $"{name} successfully saved over the original.") +
+            "\n\nThis save is within the ST working directory — reload the ST browser " +
+            "window to reflect the new data within ST.",
+            "Card saved", MessageBoxButton.OK, MessageBoxImage.Information);
+    }
+
     private void SaveCard()
     {
         if (_doc is null) return;
@@ -246,6 +283,7 @@ public partial class MainWindow : Window
             PendingEdits.Remove(_doc.SourcePath); // committed — no pending copy needed
             UpdateStatus();
             StatusText.Text = $"Saved {_doc.SourcePath} — {StateLine()}";
+            NotifyStReloadIfNeeded(_doc.SourcePath, localized: false);
         }
         catch (Exception ex)
         {
@@ -1872,8 +1910,8 @@ public partial class MainWindow : Window
                 PendingEdits.Remove(_doc.SourcePath); // committed — no pending copy needed
                 UpdateStatus();
                 StatusText.Text = $"Localized in place and saved: {saved.Count} file(s) saved to {folder}." +
-                                  (fail > 0 ? $" ({fail} failed)" : "") +
-                                  " Reload the SillyTavern page to see the change there (ST keeps card data in memory).";
+                                  (fail > 0 ? $" ({fail} failed)" : "");
+                NotifyStReloadIfNeeded(_doc.SourcePath, localized: true);
             }
             catch (Exception ex)
             {

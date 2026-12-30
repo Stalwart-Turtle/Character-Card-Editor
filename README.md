@@ -53,8 +53,10 @@ Built with **.NET 8 / WPF** and [AvalonEdit](https://github.com/icsharpcode/Aval
   same `(prefix)-(designation).<ext>` naming used by Batch Save. Only media
   links that were actually saved are rewritten; surrounding markdown/HTML
   and any other links stay untouched. Note: an open SillyTavern page keeps
-  card data in memory — after localizing in place, reload the ST page (F5)
-  to see the change there (the app's success status reminds you of this).
+  card data in memory and only re-fetches at page load — so whenever a save
+  lands inside the ST working directory (Save over the original, or Localize
+  in Place), the app shows a popup reminding you to reload the ST browser
+  window to reflect the new data.
 - **Selection mode** (Card menu): a full-area card browser. *Set Card
   Directory* browses any folder; *ST Working Directory* jumps to your
   SillyTavern character cache (`data\<user>\characters` — offers to set the
