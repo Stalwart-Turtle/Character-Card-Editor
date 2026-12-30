@@ -124,17 +124,22 @@
                     </ComboBox>
                 </StackPanel>
                 <StackPanel x:Name="SelPageNav" Grid.Column="0" Grid.ColumnSpan="4" Orientation="Horizontal"
-                            HorizontalAlignment="Center" Visibility="Collapsed">
+                            HorizontalAlignment="Center" Visibility="Collapsed"
+                            SizeChanged="SelPageNav_SizeChanged">
                     <Button x:Name="SelPageUp" Content="▲" Padding="10,2" Click="SelPageUp_Click"
                             ToolTip="Previous page"/>
                     <TextBlock x:Name="PageNavText" Text="Page 1 / 1" VerticalAlignment="Center"
                                FontWeight="SemiBold" Margin="10,0" Foreground="#FFC9CCD1"/>
                     <Button x:Name="SelPageDown" Content="▼" Padding="10,2" Click="SelPageDown_Click"
                             ToolTip="Next page"/>
-                    <TextBlock x:Name="SelSearchStats" Text="" VerticalAlignment="Center"
-                               Margin="16,0,0,0" Foreground="#FFC9CCD1" Visibility="Collapsed"
-                               ToolTip="Cards shown / hidden by the active search"/>
                 </StackPanel>
+                <!-- Search results readout: hangs just right of the always-centered
+                     page navigator; its left margin is set at runtime to half the
+                     navigator's width so the pair reads as one without moving the nav. -->
+                <TextBlock x:Name="SelSearchStats" Grid.Column="0" Grid.ColumnSpan="4" Text=""
+                           HorizontalAlignment="Center" VerticalAlignment="Center"
+                           Foreground="#FFC9CCD1" Visibility="Collapsed"
+                           ToolTip="Cards shown / hidden by the active search"/>
                 <TextBlock x:Name="StatusText" Grid.Column="2" HorizontalAlignment="Right"
                            Foreground="#FFC9CCD1" TextTrimming="CharacterEllipsis"
                            Text="Open a card to begin (File → Open, Ctrl+O)"/>
