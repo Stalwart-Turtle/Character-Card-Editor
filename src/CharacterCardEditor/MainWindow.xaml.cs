@@ -292,6 +292,7 @@ public partial class MainWindow : Window
             PendingEdits.Remove(_doc.SourcePath); // committed — no pending copy needed
             UpdateStatus();
             StatusText.Text = $"Saved {_doc.SourcePath} — {StateLine()}";
+            RefreshSelectionGalleryIfVisible(); // pending entry gone — drop the yellow border in place
             NotifyStReloadIfNeeded(_doc.SourcePath, localized: false);
         }
         catch (Exception ex)
@@ -580,6 +581,14 @@ public partial class MainWindow : Window
         StatusText.Text = $"Card reverted to its loaded state; edit history cleared — {StateLine()}";
     }
 
+    /// <summary>Re-render the Selection-mode gallery in place after the pending
+    /// store changes (save, discard) while the gallery is on screen, so yellow
+    /// borders never lag behind reality.</summary>
+    private void RefreshSelectionGalleryIfVisible()
+    {
+        if (_mode == EditorMode.Selection) _ = RenderSelectionPageAsync();
+    }
+
     /// <summary>Code-only Yes/Cancel confirmation for Discard ALL pending edits
     /// (a plain MessageBox would render Yes/No instead of Yes/Cancel).</summary>
     private bool AskDiscardAll(int n)
@@ -648,6 +657,7 @@ public partial class MainWindow : Window
         StatusText.Text = _doc is not null
             ? $"All pending edits discarded ({n} card(s)) — {StateLine()}"
             : $"All pending edits discarded ({n} card(s)).";
+        RefreshSelectionGalleryIfVisible(); // borders must drop in place, not on mode revisit
     }
 
     private void UpdateInfoBar(FieldDef f)
@@ -814,6 +824,9 @@ public partial class MainWindow : Window
         EditModeItem.IsChecked = mode == EditorMode.Edit;
         ExtractionModeItem.IsChecked = extraction;
         SelectionModeItem.IsChecked = sel;
+        // Revert acts on the loaded card and its visible fields — only meaningful in Edit mode.
+        RevertFieldItem.IsEnabled = mode == EditorMode.Edit;
+        RevertCardItem.IsEnabled = mode == EditorMode.Edit;
 
         EditBody.Visibility = sel ? Visibility.Collapsed : Visibility.Visible;
         SelectionPane.Visibility = sel ? Visibility.Visible : Visibility.Collapsed;

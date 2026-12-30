@@ -76,9 +76,9 @@
                 <MenuItem Header="_Replace..." InputGestureText="Ctrl+H" Click="Replace_Click"/>
                 <MenuItem Header="Replace _All" Click="ReplaceAll_Click"/>
                 <Separator/>
-                <MenuItem Header="_Revert field edit" Click="RevertField_Click"
+                <MenuItem x:Name="RevertFieldItem" Header="_Revert field edit" Click="RevertField_Click"
                           ToolTip="Discard the current uncommitted edit to the selected field"/>
-                <MenuItem Header="Revert _Card" Click="RevertCard_Click"
+                <MenuItem x:Name="RevertCardItem" Header="Revert _Card" Click="RevertCard_Click"
                           ToolTip="Revert the whole card to its loaded state and erase the edit history"/>
                 <MenuItem Header="Discard _ALL pending edits" Click="DiscardAllPending_Click"
                           ToolTip="Delete every card's stored uncommitted working copies — not recoverable"/>
