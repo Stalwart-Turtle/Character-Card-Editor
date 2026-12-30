@@ -61,7 +61,9 @@ public static class PendingEdits
             Directory.CreateDirectory(StoreDir);
             var file = EntryFile(path);
             var tmp = file + ".tmp";
-            File.WriteAllText(tmp, JsonSerializer.Serialize(new { root, pane, field }), new UTF8Encoding(false));
+            // 'path' is recorded so the store can be listed across directories
+            // (the 'Pending Changes Cards' filter) without re-deriving hashes.
+            File.WriteAllText(tmp, JsonSerializer.Serialize(new { path, root, pane, field }), new UTF8Encoding(false));
             File.Move(tmp, file, overwrite: true);
         }
         catch
@@ -97,6 +99,49 @@ public static class PendingEdits
         {
             return false;
         }
+    }
+
+    /// <summary>Every card with a stored pending edit, across all directories:
+    /// (path, name) pairs. Entries written before the store recorded their path
+    /// are attributed via the recent-files list when possible; entries whose
+    /// origin cannot be determined are skipped until the card is flushed again.
+    /// Best effort — a corrupt entry never throws.</summary>
+    public static List<(string Path, string Name)> ListAll()
+    {
+        var result = new List<(string, string)>();
+        try
+        {
+            if (!Directory.Exists(StoreDir)) return result;
+            var byHash = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var rp in AppSettings.RecentFiles)
+                byHash[Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(Key(rp))))[..32]] = rp;
+            foreach (var f in Directory.GetFiles(StoreDir, "*.json"))
+            {
+                string hash = Path.GetFileNameWithoutExtension(f).ToUpperInvariant();
+                string? path = null;
+                string name = "";
+                try
+                {
+                    var node = JsonNode.Parse(File.ReadAllText(f));
+                    path = node?["path"] is JsonNode pn ? pn.GetValue<string>() : null;
+                    var root = node?["root"];
+                    name = (root?["data"]?["name"] ?? root?["name"])?.GetValue<string>() ?? "";
+                }
+                catch
+                {
+                    continue; // corrupt entry — skip silently
+                }
+                if (string.IsNullOrEmpty(path) && byHash.TryGetValue(hash, out var rp)) path = rp;
+                if (string.IsNullOrEmpty(path)) continue;
+                if (string.IsNullOrEmpty(name)) name = Path.GetFileNameWithoutExtension(path);
+                result.Add((path, name));
+            }
+        }
+        catch
+        {
+            // Listing is advisory; never throw from here.
+        }
+        return result;
     }
 
     /// <summary>How many cards currently hold a pending edit.</summary>

@@ -13,7 +13,8 @@ namespace CharacterCardEditor;
 /// </summary>
 public static class CardGallery
 {
-    public static string BuildPage(IReadOnlyList<string> files, HashSet<string>? pendingPaths = null)
+    public static string BuildPage(IReadOnlyList<string> files, HashSet<string>? pendingPaths = null,
+                                   Dictionary<string, string>? dirToHost = null)
     {
         var sb = new StringBuilder();
         sb.Append("<!DOCTYPE html><html><head><meta charset=\"utf-8\"><style>\n");
@@ -37,8 +38,15 @@ public static class CardGallery
             sb.Append("<div class=\"").Append(pend ? "tile pend" : "tile")
               .Append("\" data-p=\"").Append(Escape(file)).Append("\" title=\"").Append(Escape(name)).Append("\">");
             if (ext == ".png")
-                sb.Append("<img src=\"https://cardassets.local/").Append(Uri.EscapeDataString(name))
-                  .Append("\" loading=\"lazy\">");
+            {
+                // Cards outside the browsed folder are served through their own
+                // virtual-host mapping (the pending filter can span directories).
+                string host = dirToHost is not null &&
+                              dirToHost.TryGetValue(Path.GetFullPath(Path.GetDirectoryName(file) ?? "").TrimEnd('\\', '/'), out var h)
+                    ? h : "cardassets.local";
+                sb.Append("<img src=\"https://").Append(host).Append('/')
+                  .Append(Uri.EscapeDataString(name)).Append("\" loading=\"lazy\">");
+            }
             else
                 sb.Append("<div class=\"ph\">").Append(Escape(ext.TrimStart('.').ToUpperInvariant())).Append("</div>");
             sb.Append("<div class=\"cap\">").Append(Escape(name)).Append("</div></div>\n");

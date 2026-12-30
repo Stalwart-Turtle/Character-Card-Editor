@@ -955,6 +955,8 @@ public partial class MainWindow : Window
         new() { Interval = TimeSpan.FromMilliseconds(250) };
     private int _selPage = 1;
     private bool _selPendingOnly; // 'Pending Changes Cards' filter is active
+    private Dictionary<string, string> _pendHosts = new(StringComparer.OrdinalIgnoreCase);   // desired pend host -> dir
+    private Dictionary<string, string> _pendApplied = new(StringComparer.OrdinalIgnoreCase); // last applied (for diffs)
     private int _selPerPage = 50;
     private bool _selWebReady;
     private bool _selWebBroken;
@@ -1017,11 +1019,11 @@ public partial class MainWindow : Window
 
     private async Task RenderSelectionPageAsync()
     {
-        if (_selDir is null) return;
+        if (_selDir is null && !_selPendingOnly) return;
         // Every render re-derives _visible from the source state (store + live
         // dirty) so a save/revert/discard can never leave a stale tile on screen.
         RecomputeVisible();
-        if (_selCards.Count == 0)
+        if (_selCards.Count == 0 && !_selPendingOnly)
         {
             SelectionNote.Text = "No Character Cards found";
             SelectionNote.Visibility = Visibility.Visible;
@@ -1068,10 +1070,25 @@ public partial class MainWindow : Window
         SelectionWeb.Visibility = Visibility.Visible;
         // Cards with uncommitted pending edits get a yellow border in the gallery.
         // IsPendingPath covers both the store and the open card's live in-memory
-        // dirty state, so borders never lag a save/discard/typing event.
-        var pending = new HashSet<string>(_selCards.Where(c => IsPendingPath(c.Path)).Select(c => c.Path),
+        // dirty state, so borders never lag a save/discard/typing event. In the
+        // pending view every visible card is pending by construction.
+        var pending = new HashSet<string>(_visible.Where(c => IsPendingPath(c.Path)).Select(c => c.Path),
                                           StringComparer.OrdinalIgnoreCase);
-        SelectionWeb.NavigateToString(CardGallery.BuildPage(slice, pending));
+        // Thumbnails for cards outside the browsed folder ride their own
+        // virtual-host mapping so the pending view can span directories.
+        var dirToHost = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var desired = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        string normSel = _selDir is null ? "" : Path.GetFullPath(_selDir).TrimEnd('\\', '/');
+        foreach (var c in _visible)
+        {
+            string dir = Path.GetFullPath(Path.GetDirectoryName(c.Path) ?? "").TrimEnd('\\', '/');
+            if (dir == normSel || !Directory.Exists(dir)) continue;
+            desired[HostForDir(dir)] = dir;
+        }
+        foreach (var (h, d) in desired) dirToHost[d] = h;
+        _pendHosts = desired;
+        ApplyMappingToViews();
+        SelectionWeb.NavigateToString(CardGallery.BuildPage(slice, pending, dirToHost));
         // Record injection rides the NavigationCompleted hook (every navigation
         // recreates the page, so the engine must be re-fed after each one).
     }
@@ -1255,12 +1272,46 @@ public partial class MainWindow : Window
 
     private void RecomputeVisible()
     {
-        IEnumerable<CardScanner.CardEntry> source = _selCards;
-        if (_selPendingOnly) source = source.Where(c => IsPendingPath(c.Path));
+        // Pending-only lists EVERY card with a pending edit in any directory —
+        // the filter is app-wide, not scoped to the browsed folder.
+        IEnumerable<CardScanner.CardEntry> source = _selPendingOnly
+            ? PendingCardEntries()
+            : _selCards;
         _visible = string.IsNullOrEmpty(SearchBox.Text)
             ? ApplySort(source.ToList(), AppSettings.SelSort)
             : ApplySearchRank(source.ToList(), SearchBox.Text);
         UpdateSearchStats();
+    }
+
+    /// <summary>Stable virtual-host name for a directory outside the browsed
+    /// folder, so thumbnails of pending cards from other directories resolve.</summary>
+    private static string HostForDir(string dir) =>
+        "pend" + Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(
+            System.Text.Encoding.UTF8.GetBytes(dir)))[..8].ToLowerInvariant() + ".local";
+
+    /// <summary>The 'Pending Changes Cards' source list: every card with a stored
+    /// pending edit in ANY directory, plus the open card's live dirty state even
+    /// before its first flush.</summary>
+    private List<CardScanner.CardEntry> PendingCardEntries()
+    {
+        var list = new List<CardScanner.CardEntry>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var (path, name) in PendingEdits.ListAll())
+            if (seen.Add(path)) list.Add(PendingEntryFor(path, name));
+        if (_doc?.SourcePath is string open && _dirty && seen.Add(open))
+            list.Add(PendingEntryFor(open, _doc.DisplayName));
+        return list;
+    }
+
+    private CardScanner.CardEntry PendingEntryFor(string path, string name)
+    {
+        // Scanned entries (in the browsed folder) carry search records; others get
+        // a lightweight entry — name from the store, dates from the file.
+        if (_selByPath.TryGetValue(path, out var sc)) return sc;
+        string nm = string.IsNullOrEmpty(name) ? Path.GetFileNameWithoutExtension(path) : name;
+        DateTime added = DateTime.MinValue;
+        try { if (File.Exists(path)) added = File.GetCreationTimeUtc(path); } catch { }
+        return new CardScanner.CardEntry(path, nm, added, "");
     }
 
     /// <summary>True when a card path carries uncommitted pending edits — either a
@@ -1638,6 +1689,13 @@ public partial class MainWindow : Window
                     CoreWebView2HostResourceAccessKind.Allow);
             else
                 core.ClearVirtualHostNameToFolderMapping(CardVirtualHost);
+
+            // Virtual hosts for folders outside the browsed one (pending view).
+            foreach (var h in _pendApplied.Keys)
+                if (!_pendHosts.ContainsKey(h)) core.ClearVirtualHostNameToFolderMapping(h);
+            foreach (var (h, d) in _pendHosts)
+                core.SetVirtualHostNameToFolderMapping(h, d, CoreWebView2HostResourceAccessKind.Allow);
+            _pendApplied = new Dictionary<string, string>(_pendHosts);
         }
         catch (Exception ex)
         {

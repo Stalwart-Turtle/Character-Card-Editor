@@ -74,7 +74,11 @@ Built with **.NET 8 / WPF** and [AvalonEdit](https://github.com/icsharpcode/Aval
   filtered view updates on the save/revert/discard event itself, shows
   "All cards with pending changes" in green at the bottom right, turns off
   automatically when a different folder is picked, and shows
-  "No Character Cards found" when nothing is pending.
+  "No Character Cards found" when nothing is pending. The filter is
+  app-wide, not scoped to the browsed folder: it lists every card with a
+  stored pending edit in any directory (thumbnails for out-of-folder cards
+  ride their own virtual-host mapping), including the open card's live
+  uncommitted edits before their first flush.
   The bottom bar holds a per-page dropdown (50/100/150/200) and a
   ▲ Page X / Y ▼ navigator. Double-click a card to open it in Edit mode;
   right-click offers *Edit* or *Extract Media* (opens the card and switches
