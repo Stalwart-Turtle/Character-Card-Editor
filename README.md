@@ -58,8 +58,10 @@ Built with **.NET 8 / WPF** and [AvalonEdit](https://github.com/icsharpcode/Aval
   remembers the choice until the ST location is removed). The folder is
   scanned with a fast header walk (PNGs carrying a `chara`/`ccv3` chunk,
   `.charx` and card `.json` files), so a cache of 1,100+ cards lists in
-  under a second. Cards render as uniform 2:3 letterboxed tiles — eight per
-  row at the default window size, twelve per row maximized on 1920x1080.
+  under a second. Cards render as uniform 2:3 letterboxed tiles — six per
+  row at the default window size, more when wider or maximized. The app
+  launches straight into Selection mode (a card passed on the command line
+  still opens directly in Edit mode).
   The bottom bar holds a per-page dropdown (50/100/150/200) and a
   ▲ Page X / Y ▼ navigator. Double-click a card to open it in Edit mode;
   right-click offers *Edit* or *Extract Media* (opens the card and switches

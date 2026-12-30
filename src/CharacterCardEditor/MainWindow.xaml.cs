@@ -53,10 +53,13 @@ public partial class MainWindow : Window
         autosave.Tick += (_, _) => { if (_dirty) FlushPendingEdits(); };
         autosave.Start();
 
-        // open a card passed on the command line
+        // Open a card passed on the command line; otherwise launch straight into
+        // Selection mode so the user can pick a card from the gallery.
         var args = Environment.GetCommandLineArgs();
         if (args.Length > 1 && File.Exists(args[1]))
             Loaded += (_, _) => OpenCard(args[1]);
+        else
+            Loaded += (_, _) => SetMode(EditorMode.Selection);
     }
 
     private void MarkDirty() => UpdateStatus();

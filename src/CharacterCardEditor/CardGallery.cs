@@ -5,8 +5,9 @@ namespace CharacterCardEditor;
 
 /// <summary>
 /// Builds the Selection-mode card gallery page: one HTML page in a WebView2
-/// with a CSS grid of 2:3 tiles (8 per row at the default window width, 12 at
-/// 1920 wide). PNG cards show their art via the cardassets.local virtual host;
+/// with a CSS grid of 2:3 tiles (6 per row at the default window width; the
+/// minimum tile size is tuned so a 7th column never fits there). PNG cards
+/// show their art via the cardassets.local virtual host;
 /// .json/.charx cards get a placeholder tile. Double-click and right-click on
 /// a tile postMessage the card path back to the app.
 /// </summary>
@@ -17,7 +18,7 @@ public static class CardGallery
         var sb = new StringBuilder();
         sb.Append("<!DOCTYPE html><html><head><meta charset=\"utf-8\"><style>\n");
         sb.Append("body{margin:0;background:#1e1f22;font-family:'Segoe UI',sans-serif;}\n");
-        sb.Append("#grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;padding:8px;}\n");
+        sb.Append("#grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:8px;padding:8px;}\n");
         sb.Append(".tile{aspect-ratio:2/3;background:#141517;border:1px solid #3c3f44;border-radius:6px;overflow:hidden;display:flex;flex-direction:column;cursor:pointer;}\n");
         sb.Append(".tile:hover{border-color:#586070;}\n");
         sb.Append(".tile img{width:100%;flex:1;min-height:0;object-fit:contain;}\n");

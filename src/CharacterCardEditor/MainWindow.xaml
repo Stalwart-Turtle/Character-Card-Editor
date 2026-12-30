@@ -82,14 +82,14 @@
                           ToolTip="Revert the whole card to its loaded state and erase the edit history"/>
             </MenuItem>
             <MenuItem Header="_Card">
-                <MenuItem x:Name="EditModeItem" Header="_Edit Mode" IsCheckable="True" IsChecked="True"
+                <MenuItem x:Name="SelectionModeItem" Header="_Selection Mode" IsCheckable="True" IsChecked="True"
+                          Click="SelectionMode_Click"
+                          ToolTip="Browse character cards as a gallery: double-click opens, right-click for Edit / Extract Media"/>
+                <MenuItem x:Name="EditModeItem" Header="_Edit Mode" IsCheckable="True"
                           Click="EditMode_Click"/>
                 <MenuItem x:Name="ExtractionModeItem" Header="_Extraction Mode" IsCheckable="True"
                           Click="ExtractionMode_Click"
                           ToolTip="Browse media linked from the card's messages"/>
-                <MenuItem x:Name="SelectionModeItem" Header="_Selection Mode" IsCheckable="True"
-                          Click="SelectionMode_Click"
-                          ToolTip="Browse character cards as a gallery: double-click opens, right-click for Edit / Extract Media"/>
                 <Separator/>
                 <MenuItem Header="_New v2 from current" Click="NewV2_Click"/>
                 <MenuItem Header="_New v3 from current" Click="NewV3_Click"/>
