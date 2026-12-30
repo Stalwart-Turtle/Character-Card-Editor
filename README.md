@@ -71,7 +71,9 @@ Built with **.NET 8 / WPF** and [AvalonEdit](https://github.com/icsharpcode/Aval
   edits get a yellow border around their tile, so work-in-progress cards are
   obvious at a glance. A *Pending Changes Cards* button below the search bar
   filters the gallery to only those cards (click again to show all); the
-  filtered view updates on the save/revert/discard event itself and shows
+  filtered view updates on the save/revert/discard event itself, shows
+  "All cards with pending changes" in green at the bottom right, turns off
+  automatically when a different folder is picked, and shows
   "No Character Cards found" when nothing is pending.
   The bottom bar holds a per-page dropdown (50/100/150/200) and a
   ▲ Page X / Y ▼ navigator. Double-click a card to open it in Edit mode;

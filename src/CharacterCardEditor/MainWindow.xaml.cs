@@ -1163,6 +1163,13 @@ public partial class MainWindow : Window
 
     private void UpdateSelDirText()
     {
+        if (_selPendingOnly)
+        {
+            SelDirText.Text = "All cards with pending changes";
+            SelDirText.Foreground = new SolidColorBrush(Color.FromRgb(0x90, 0xEE, 0x90));
+            SelDirText.ToolTip = null;
+            return;
+        }
         bool stWorking = IsStWorkingDir();
         SelDirText.Text = stWorking
             ? "ST Working Directory"
@@ -1275,6 +1282,7 @@ public partial class MainWindow : Window
         else PendingOnlyBtn.ClearValue(BackgroundProperty);
         _selPage = 1;
         RecomputeVisible();
+        UpdateSelDirText();
         _ = RenderSelectionPageAsync();
     }
 
@@ -1479,6 +1487,13 @@ public partial class MainWindow : Window
     {
         _selDir = path;
         _selScannedDir = null;
+        // Picking a different folder starts a fresh browse: the pending-only
+        // filter is not a light switch that stays on across directory changes.
+        if (_selPendingOnly)
+        {
+            _selPendingOnly = false;
+            PendingOnlyBtn.ClearValue(BackgroundProperty);
+        }
         AppSettings.SetLastSelectionDir(path);
         UpdateSelDirText();
         ApplyMappingToViews();
