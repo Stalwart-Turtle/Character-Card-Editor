@@ -106,9 +106,9 @@ public static class PendingEdits
     /// are attributed via the recent-files list when possible; entries whose
     /// origin cannot be determined are skipped until the card is flushed again.
     /// Best effort — a corrupt entry never throws.</summary>
-    public static List<(string Path, string Name)> ListAll()
+    public static List<(string Path, string Name, JsonNode? Root)> ListAll()
     {
-        var result = new List<(string, string)>();
+        var result = new List<(string, string, JsonNode?)>();
         try
         {
             if (!Directory.Exists(StoreDir)) return result;
@@ -120,11 +120,12 @@ public static class PendingEdits
                 string hash = Path.GetFileNameWithoutExtension(f).ToUpperInvariant();
                 string? path = null;
                 string name = "";
+                JsonNode? root = null;
                 try
                 {
                     var node = JsonNode.Parse(File.ReadAllText(f));
                     path = node?["path"] is JsonNode pn ? pn.GetValue<string>() : null;
-                    var root = node?["root"];
+                    root = node?["root"];
                     name = (root?["data"]?["name"] ?? root?["name"])?.GetValue<string>() ?? "";
                 }
                 catch
@@ -134,7 +135,7 @@ public static class PendingEdits
                 if (string.IsNullOrEmpty(path) && byHash.TryGetValue(hash, out var rp)) path = rp;
                 if (string.IsNullOrEmpty(path)) continue;
                 if (string.IsNullOrEmpty(name)) name = Path.GetFileNameWithoutExtension(path);
-                result.Add((path, name));
+                result.Add((path, name, root));
             }
         }
         catch

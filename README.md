@@ -78,7 +78,10 @@ Built with **.NET 8 / WPF** and [AvalonEdit](https://github.com/icsharpcode/Aval
   app-wide, not scoped to the browsed folder: it lists every card with a
   stored pending edit in any directory (thumbnails for out-of-folder cards
   ride their own virtual-host mapping), including the open card's live
-  uncommitted edits before their first flush.
+  uncommitted edits before their first flush. Sort and Search apply to this
+  list too — search runs the same fuzzy engine against search records built
+  from each stored card's JSON, so content matches (not just names) work
+  across directories.
   The bottom bar holds a per-page dropdown (50/100/150/200) and a
   ▲ Page X / Y ▼ navigator. Double-click a card to open it in Edit mode;
   right-click offers *Edit* or *Extract Media* (opens the card and switches

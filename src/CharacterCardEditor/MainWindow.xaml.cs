@@ -589,6 +589,8 @@ public partial class MainWindow : Window
     /// borders never lag behind reality.</summary>
     private void RefreshSelectionGalleryIfVisible()
     {
+        // Pending state changed: any engine-mapped fuzzy list is stale — re-derive.
+        _searchMapped = false;
         if (_mode == EditorMode.Selection) _ = RenderSelectionPageAsync();
     }
 
@@ -957,6 +959,9 @@ public partial class MainWindow : Window
     private bool _selPendingOnly; // 'Pending Changes Cards' filter is active
     private Dictionary<string, string> _pendHosts = new(StringComparer.OrdinalIgnoreCase);   // desired pend host -> dir
     private Dictionary<string, string> _pendApplied = new(StringComparer.OrdinalIgnoreCase); // last applied (for diffs)
+    private Dictionary<string, CardScanner.CardEntry> _pendingLookup = new(StringComparer.OrdinalIgnoreCase); // fuzzy-result mapping
+    private bool _searchMapped; // true while _visible holds engine-mapped fuzzy results (render must not re-derive them)
+    private int _searchSourceCount; // candidates the current search ranked over (folder scan or pending list)
     private int _selPerPage = 50;
     private bool _selWebReady;
     private bool _selWebBroken;
@@ -1021,8 +1026,10 @@ public partial class MainWindow : Window
     {
         if (_selDir is null && !_selPendingOnly) return;
         // Every render re-derives _visible from the source state (store + live
-        // dirty) so a save/revert/discard can never leave a stale tile on screen.
-        RecomputeVisible();
+        // dirty) so a save/revert/discard can never leave a stale tile on screen —
+        // unless the current list is engine-mapped fuzzy results, which the render
+        // must not overwrite with the substring name ranking.
+        if (!_searchMapped) RecomputeVisible();
         if (_selCards.Count == 0 && !_selPendingOnly)
         {
             SelectionNote.Text = "No Character Cards found";
@@ -1099,17 +1106,20 @@ public partial class MainWindow : Window
     /// name match.</summary>
     private async Task InjectSearchRecordsAsync()
     {
-        if (_injecting || !_selWebReady || _selWebBroken || _selCards.Count == 0) return;
+        if (_injecting || !_selWebReady || _selWebBroken) return;
         _injecting = true;
         try
         {
-            string firstRec = _selCards[0].SearchJson;
-            ProbeLog("csharp rec0=" + firstRec.Substring(0, Math.Min(500, firstRec.Length)));
+            // The engine normally indexes the browsed folder; in the pending view it
+            // also indexes out-of-folder cards so fuzzy search covers them too.
+            List<CardScanner.CardEntry> recs = _selCards;
+            if (_selPendingOnly)
+                recs = recs.Concat(PendingCardEntries().Where(e => !_selByPath.ContainsKey(e.Path))).ToList();
             const int chunkLimit = 512 * 1024;
             int chunks = 0;
             var sb = new StringBuilder("[");
             bool first = true;
-            foreach (var c in _selCards)
+            foreach (var c in recs)
             {
                 if (!first && sb.Length + c.SearchJson.Length + 1 > chunkLimit)
                 {
@@ -1128,15 +1138,10 @@ public partial class MainWindow : Window
                 $"window.__addRecs({System.Text.Json.JsonSerializer.Serialize(sb.ToString())});");
             chunks++;
             await SelectionWeb.CoreWebView2.ExecuteScriptAsync("window.__buildFuse();");
-            string errRaw = await SelectionWeb.CoreWebView2.ExecuteScriptAsync("window.__searchErr || '';");
-            string rec0 = await SelectionWeb.CoreWebView2.ExecuteScriptAsync(
-                "JSON.stringify(window.__recs[0] || null).slice(0, 600);");
-            ProbeLog($"injection done: {chunks} chunk(s), records={_selCards.Count}, searchErr={errRaw}, rec0={rec0}");
         }
-        catch (Exception ex)
+        catch
         {
             _fuzzyReady = false; // substring fallback stays in charge
-            ProbeLog("injection failed: " + ex.Message.Split('\n')[0]);
         }
         finally { _injecting = false; }
     }
@@ -1160,8 +1165,13 @@ public partial class MainWindow : Window
                 var mapped = new List<CardScanner.CardEntry>();
                 if (doc.RootElement.TryGetProperty("paths", out var arr))
                     foreach (var el in arr.EnumerateArray())
-                        if (_selByPath.TryGetValue(el.GetString() ?? "", out var e)) mapped.Add(e);
+                    {
+                        var p = el.GetString() ?? "";
+                        if (_selByPath.TryGetValue(p, out var e)) mapped.Add(e);
+                        else if (_pendingLookup.TryGetValue(p, out var pe)) mapped.Add(pe);
+                    }
                 _visible = mapped;
+                _searchMapped = true;
             }
             else
             {
@@ -1274,12 +1284,13 @@ public partial class MainWindow : Window
     {
         // Pending-only lists EVERY card with a pending edit in any directory —
         // the filter is app-wide, not scoped to the browsed folder.
-        IEnumerable<CardScanner.CardEntry> source = _selPendingOnly
+        List<CardScanner.CardEntry> source = _selPendingOnly
             ? PendingCardEntries()
             : _selCards;
+        _searchSourceCount = source.Count;
         _visible = string.IsNullOrEmpty(SearchBox.Text)
-            ? ApplySort(source.ToList(), AppSettings.SelSort)
-            : ApplySearchRank(source.ToList(), SearchBox.Text);
+            ? ApplySort(source, AppSettings.SelSort)
+            : ApplySearchRank(source, SearchBox.Text);
         UpdateSearchStats();
     }
 
@@ -1296,22 +1307,36 @@ public partial class MainWindow : Window
     {
         var list = new List<CardScanner.CardEntry>();
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var (path, name) in PendingEdits.ListAll())
-            if (seen.Add(path)) list.Add(PendingEntryFor(path, name));
+        foreach (var (path, name, root) in PendingEdits.ListAll())
+            if (seen.Add(path)) list.Add(PendingEntryFor(path, name, root));
         if (_doc?.SourcePath is string open && _dirty && seen.Add(open))
-            list.Add(PendingEntryFor(open, _doc.DisplayName));
+            list.Add(PendingEntryFor(open, _doc.DisplayName, null));
+        _pendingLookup = new Dictionary<string, CardScanner.CardEntry>(StringComparer.OrdinalIgnoreCase);
+        foreach (var e in list) _pendingLookup[e.Path] = e;
         return list;
     }
 
-    private CardScanner.CardEntry PendingEntryFor(string path, string name)
+    private CardScanner.CardEntry PendingEntryFor(string path, string name, JsonNode? root)
     {
-        // Scanned entries (in the browsed folder) carry search records; others get
-        // a lightweight entry — name from the store, dates from the file.
+        // Scanned entries (in the browsed folder) carry search records; others are
+        // synthesized from the stored card JSON — the store keeps the full root, so
+        // name, dates and the fuzzy-search record all come from the entry itself.
         if (_selByPath.TryGetValue(path, out var sc)) return sc;
         string nm = string.IsNullOrEmpty(name) ? Path.GetFileNameWithoutExtension(path) : name;
         DateTime added = DateTime.MinValue;
         try { if (File.Exists(path)) added = File.GetCreationTimeUtc(path); } catch { }
-        return new CardScanner.CardEntry(path, nm, added, "");
+        string record = "";
+        if (root is not null)
+        {
+            string json;
+            try { json = root.ToJsonString(); } catch { json = ""; }
+            if (json.Length > 0)
+            {
+                if (CardScanner.ParseCreateDate(json) is DateTime c) added = c;
+                record = CardScanner.BuildRecordJson(path, nm, json);
+            }
+        }
+        return new CardScanner.CardEntry(path, nm, added, record);
     }
 
     /// <summary>True when a card path carries uncommitted pending edits — either a
@@ -1342,7 +1367,7 @@ public partial class MainWindow : Window
     private void UpdateSearchStats()
     {
         bool active = _mode == EditorMode.Selection && !string.IsNullOrEmpty(SearchBox.Text);
-        SelSearchStats.Text = $"{_visible.Count} results | {_selCards.Count - _visible.Count} Cards Hidden";
+        SelSearchStats.Text = $"{_visible.Count} results | {Math.Max(0, _searchSourceCount - _visible.Count)} Cards Hidden";
         SelSearchStats.Visibility = active ? Visibility.Visible : Visibility.Collapsed;
         if (active)
         {
@@ -1357,17 +1382,6 @@ public partial class MainWindow : Window
     }
 
     private void SelPageNav_SizeChanged(object sender, SizeChangedEventArgs e) => UpdateSearchStats();
-
-    /// <summary>TEMPORARY debug channel for the Selection-mode fuzzy-search work.</summary>
-    private static void ProbeLog(string line)
-    {
-        try
-        {
-            File.AppendAllText(Path.Combine(Path.GetTempPath(), "cceprobe.log"),
-                $"{DateTime.Now:HH:mm:ss.fff} {line}{Environment.NewLine}");
-        }
-        catch { /* debug only */ }
-    }
 
     private void SortChanged(object sender, SelectionChangedEventArgs e)
     {
@@ -1396,6 +1410,7 @@ public partial class MainWindow : Window
         string term = SearchBox.Text;
         if (string.IsNullOrEmpty(term))
         {
+            _searchMapped = false;
             if (_selCards.Count > 0)
             {
                 RecomputeVisible();
@@ -1594,19 +1609,10 @@ public partial class MainWindow : Window
             if (action == "fuzzyready")
             {
                 _fuzzyReady = true;
-                long nRec = json.RootElement.TryGetProperty("n", out var n) ? n.GetInt64() : -1;
-                StatusText.Text = $"[probe] fuzzy engine ready — {nRec} records";
-                ProbeLog($"fuzzyready n={nRec}");
                 if (!string.IsNullOrEmpty(SearchBox.Text)) _ = RunFuzzySearchAsync(SearchBox.Text);
                 return;
             }
-            if (action == "fuzzyerr")
-            {
-                StatusText.Text = "[probe] fuzzy build failed: " +
-                    (json.RootElement.TryGetProperty("e", out var ev) ? ev.GetString() : "?");
-                ProbeLog("fuzzyerr " + StatusText.Text);
-                return;
-            }
+            if (action == "fuzzyerr") return; // engine build failed — substring fallback stays in charge
             string path = json.RootElement.TryGetProperty("p", out var p) ? p.GetString() ?? "" : "";
             if (path.Length == 0 || !File.Exists(path)) return;
             if (action == "open") { OpenCard(path); SetMode(EditorMode.Edit); }

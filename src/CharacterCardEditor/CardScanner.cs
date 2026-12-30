@@ -195,7 +195,7 @@ public static class CardScanner
 
     /// <summary>SillyTavern's per-card create_date (stamped at import), read from the
     /// card root or data{}; null when absent so the caller falls back to ctime.</summary>
-    private static DateTime? ParseCreateDate(string cardJson)
+    internal static DateTime? ParseCreateDate(string cardJson)
     {
         try
         {
@@ -231,7 +231,7 @@ public static class CardScanner
     /// <summary>Compact {"path", "name", "data":{…searchable fields}} record for the
     /// fuzzy engine. Unparseable cards still get a record (name-only) so they remain
     /// searchable by name.</summary>
-    private static string BuildRecordJson(string path, string? name, string cardJson)
+    internal static string BuildRecordJson(string path, string? name, string cardJson)
     {
         var rec = new JsonObject { ["path"] = path, ["name"] = name ?? "" };
         var d = new JsonObject();
