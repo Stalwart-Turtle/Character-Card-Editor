@@ -72,7 +72,9 @@ public partial class MainWindow : Window
         // recomputed so reverting edits clears it again.
         // Unsaved = pane has text that hasn't been committed yet, OR the committed
         // working copy differs from the last saved state.
-        var paneDirty = _doc is not null && Editor.Text != _lastLoadedText;
+        // Before any field is selected the pane holds no user text, so it must
+        // not count as an edit (a freshly opened card is not "uncommitted").
+        var paneDirty = _doc is not null && _currentField is not null && Editor.Text != _lastLoadedText;
         _dirty = paneDirty ||
                  (_doc is not null && _savedRoot is not null && !JsonNode.DeepEquals(_doc.Root, _savedRoot));
         if (_doc is null) { StatusText.Text = "Open a card to begin (File → Open, Ctrl+O)"; return; }
