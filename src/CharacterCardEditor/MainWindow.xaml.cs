@@ -430,14 +430,27 @@ public partial class MainWindow : Window
         {
             var arr = GetGreetingArray(f);
             _greetings = arr.Select(n => CardDocument.Text(n)).ToList();
-            if (_greetings.Count == 0) _greetings.Add("");
-            _greetingIndex = Math.Min(_greetingIndex, _greetings.Count - 1);
-            SetEditorText(_greetings[_greetingIndex], undoable);
             GreetingNav.Visibility = Visibility.Visible;
-            GreetingIndex.Text = $"{_greetingIndex + 1}/{_greetings.Count}";
-            // ▲ = next, ▼ = previous; disable at the ends of the list
-            GreetingUp.IsEnabled = _greetingIndex < _greetings.Count - 1;
-            GreetingDown.IsEnabled = _greetingIndex > 0;
+            if (_greetings.Count == 0)
+            {
+                // Empty list (e.g. after deleting the last greeting): the pane shows
+                // a blank editor and typing here creates the first entry.
+                SetEditorText("", undoable);
+                _greetingIndex = 0;
+                GreetingIndex.Text = "0/0";
+                GreetingUp.IsEnabled = false;
+                GreetingDown.IsEnabled = false;
+            }
+            else
+            {
+                _greetingIndex = Math.Min(_greetingIndex, _greetings.Count - 1);
+                GreetingIndex.Text = $"{_greetingIndex + 1}/{_greetings.Count}";
+                SetEditorText(_greetings[_greetingIndex], undoable);
+                // ▲ = next, ▼ = previous; disable at the ends of the list
+                GreetingUp.IsEnabled = _greetingIndex < _greetings.Count - 1;
+                GreetingDown.IsEnabled = _greetingIndex > 0;
+            }
+            GreetingDeleteBtn.IsEnabled = _greetingIndex < _greetings.Count;
         }
         else
         {
@@ -495,11 +508,22 @@ public partial class MainWindow : Window
             {
                 var real = f.Key == "Alternate Greetings" ? "alternate_greetings" : "group_only_greetings";
                 var arr = _doc.Data[real] as JsonArray ?? new JsonArray();
-                // keep list size stable; replace edited slot
-                while (arr.Count < _greetings.Count) arr.Add("");
-                arr[_greetingIndex] = Editor.Text;
-                _greetings = arr.Select(n => CardDocument.Text(n)).ToList();
-                _doc.Data[real] = arr;
+                if (_greetings.Count == 0)
+                {
+                    // Empty list: typing in the blank pane creates the first entry.
+                    if (Editor.Text.Length > 0) arr.Add(Editor.Text);
+                    _doc.Data[real] = arr;
+                    _greetings = arr.Select(n => CardDocument.Text(n)).ToList();
+                    _greetingIndex = 0;
+                }
+                else
+                {
+                    // keep list size stable; replace edited slot
+                    while (arr.Count < _greetings.Count) arr.Add("");
+                    arr[_greetingIndex] = Editor.Text;
+                    _greetings = arr.Select(n => CardDocument.Text(n)).ToList();
+                    _doc.Data[real] = arr;
+                }
             }
             else
             {
@@ -804,6 +828,73 @@ public partial class MainWindow : Window
         if (next < 0 || next >= _greetings.Count) return;
         _greetingIndex = next;
         LoadFieldIntoEditor(_currentField);
+    }
+
+    /// <summary>Appends a blank greeting to the end of the currently shown list and
+    /// jumps to it, so the user can type straight into the new slot.</summary>
+    private void GreetingAdd_Click(object sender, RoutedEventArgs e)
+    {
+        if (_doc is null || !_greetingMode || _currentField is null) return;
+        if (!CommitCurrentField()) return;
+        var real = _currentField.Key == "Alternate Greetings" ? "alternate_greetings" : "group_only_greetings";
+        var arr = _doc.Data[real] as JsonArray ?? new JsonArray();
+        arr.Add("");
+        _doc.Data[real] = arr;
+        _greetingIndex = arr.Count - 1;
+        LoadFieldIntoEditor(_currentField);
+        UpdateStatus();
+    }
+
+    /// <summary>Deletes the greeting currently shown after confirmation. The list is
+    /// an array, so later entries shift down automatically (renumbering is free).</summary>
+    private void GreetingDelete_Click(object sender, RoutedEventArgs e)
+    {
+        if (_doc is null || !_greetingMode || _currentField is null) return;
+        if (!CommitCurrentField()) return;
+        if (!AskDeleteGreeting()) return;
+        var real = _currentField.Key == "Alternate Greetings" ? "alternate_greetings" : "group_only_greetings";
+        var arr = _doc.Data[real] as JsonArray ?? new JsonArray();
+        if (_greetingIndex >= 0 && _greetingIndex < arr.Count) arr.RemoveAt(_greetingIndex);
+        _doc.Data[real] = arr;
+        // Clamp when the last entry was removed; otherwise the same index now
+        // shows the entry that shifted into its place.
+        _greetingIndex = Math.Min(_greetingIndex, Math.Max(0, arr.Count - 1));
+        LoadFieldIntoEditor(_currentField);
+        UpdateStatus();
+    }
+
+    private bool AskDeleteGreeting()
+    {
+        var result = false;
+        var dlg = new Window
+        {
+            Title = "Delete greeting",
+            Width = 480, Height = 170,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            Owner = this,
+            ResizeMode = ResizeMode.NoResize,
+            Background = System.Windows.Media.Brushes.White,
+        };
+        var panel = new StackPanel { Margin = new Thickness(14) };
+        panel.Children.Add(new TextBlock
+        {
+            Text = "This action deletes the current greeting. Are you sure?",
+            TextWrapping = TextWrapping.Wrap,
+        });
+        var buttons = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            HorizontalAlignment = HorizontalAlignment.Right,
+            Margin = new Thickness(0, 16, 0, 0),
+        };
+        var deleteBtn = new Button { Content = "Delete", Padding = new Thickness(16, 4, 16, 4), Margin = new Thickness(0, 0, 6, 0) };
+        var cancelBtn = new Button { Content = "Cancel", IsDefault = true, IsCancel = true, Padding = new Thickness(16, 4, 16, 4) };
+        deleteBtn.Click += (_, _) => { result = true; dlg.DialogResult = true; };
+        buttons.Children.Add(deleteBtn);
+        buttons.Children.Add(cancelBtn);
+        panel.Children.Add(buttons);
+        dlg.Content = panel;
+        return dlg.ShowDialog() == true && result;
     }
 
     // ================= Extraction mode =================

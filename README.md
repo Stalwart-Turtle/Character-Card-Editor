@@ -13,8 +13,10 @@ Built with **.NET 8 / WPF** and [AvalonEdit](https://github.com/icsharpcode/Aval
   — by the `spec` field, never by guessing from fields.
 - **Edits every field** through buttons down the left side: Raw JSON, Name
   (with a rename dialog), Nickname, Description, Personality, Scenario,
-  First Message, Alternate Greetings (with an Up/Down greeting navigator),
-  Group-Only Greetings, Example Dialogue, Creator Notes, System Prompt,
+  First Message, Alternate Greetings (with an Up/Down greeting navigator plus
+  Add Greeting / Delete this Greeting buttons — deletes renumber the list
+  automatically), Group-Only Greetings, Example Dialogue, Creator Notes,
+  System Prompt,
   Post-History Instructions, Tags, Creator, Character Version, Source,
   Lorebook, dates, Extensions, and more.
 - **Info bar** above the editor explains each field and shows character/token

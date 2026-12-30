@@ -218,15 +218,29 @@
                 <Border x:Name="GreetingNav" DockPanel.Dock="Top" Visibility="Collapsed"
                         Background="#FF2B2D31" BorderBrush="#FF3C3F44" BorderThickness="1"
                         CornerRadius="4" Padding="8,4" Margin="0,0,0,4">
-                    <StackPanel Orientation="Horizontal">
-                        <Button x:Name="GreetingUp" Content="▲" Padding="10,3"
-                                Click="GreetingUp_Click" ToolTip="Next greeting"/>
-                        <TextBlock x:Name="GreetingIndex" Text="1/1" VerticalAlignment="Center"
-                                   FontWeight="SemiBold" Margin="12,0"
-                                   ToolTip="Greeting slot. First Message is index 0; alternate greetings are the 'swipes' after it."/>
-                        <Button x:Name="GreetingDown" Content="▼" Padding="10,3"
-                                Click="GreetingDown_Click" ToolTip="Previous greeting"/>
-                    </StackPanel>
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Orientation="Horizontal" Grid.Column="0">
+                            <Button x:Name="GreetingUp" Content="▲" Padding="10,3"
+                                    Click="GreetingUp_Click" ToolTip="Next greeting"/>
+                            <TextBlock x:Name="GreetingIndex" Text="1/1" VerticalAlignment="Center"
+                                       FontWeight="SemiBold" Margin="12,0"
+                                       ToolTip="Greeting slot. First Message is index 0; alternate greetings are the 'swipes' after it."/>
+                            <Button x:Name="GreetingDown" Content="▼" Padding="10,3"
+                                    Click="GreetingDown_Click" ToolTip="Previous greeting"/>
+                        </StackPanel>
+                        <StackPanel Orientation="Horizontal" Grid.Column="1" HorizontalAlignment="Right">
+                            <Button x:Name="GreetingAddBtn" Content="Add Greeting" Padding="10,3" Margin="0,0,6,0"
+                                    Click="GreetingAdd_Click"
+                                    ToolTip="Append a blank greeting to the end of the list and jump to it"/>
+                            <Button x:Name="GreetingDeleteBtn" Content="Delete this Greeting" Padding="10,3"
+                                    Click="GreetingDelete_Click"
+                                    ToolTip="Delete the greeting currently shown (asks to confirm first)"/>
+                        </StackPanel>
+                    </Grid>
                 </Border>
 
                 <Grid>
