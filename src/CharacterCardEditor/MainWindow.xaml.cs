@@ -563,8 +563,10 @@ public partial class MainWindow : Window
         }
         try
         {
+            // Local links (/img/...) resolve only against an ST server origin, so they
+            // are mapped to the virtual host for both Creator Notes HTML and messages.
             string page = _currentField?.Key == "Creator Notes"
-                ? WrapHtml(html)
+                ? WrapHtml(STRenderer.RewriteLocalUrls(html, MapLocalUrl))
                 : STRenderer.BuildPage(STRenderer.RewriteLocalUrls(html, MapLocalUrl),
                     _doc?.DisplayName ?? "Character");
             HtmlWeb.NavigateToString(page);
@@ -1757,13 +1759,9 @@ public partial class MainWindow : Window
         }
 
         // 2. In place, or export a localized copy?
-        var mode = MessageBox.Show(this,
-            "Localize the loaded card in place (its media links get rewritten),\n" +
-            "or leave it as-is and export a localized copy?\n\n" +
-            "Yes — localize in place\nNo — export a localized copy\nCancel — abort localization",
-            "Localize card", MessageBoxButton.YesNoCancel, MessageBoxImage.Question);
-        if (mode == MessageBoxResult.Cancel) return;
-        bool inPlace = mode == MessageBoxResult.Yes;
+        var mode = AskLocalizeMode();
+        if (mode == LocalizeMode.Cancel) return;
+        bool inPlace = mode == LocalizeMode.InPlace;
 
         // 3. Pick a folder that exists inside ST's public directory.
         string folder;
@@ -1858,11 +1856,23 @@ public partial class MainWindow : Window
         if (inPlace)
         {
             RewriteAll(_doc);
-            _dirty = true;
             if (_currentField is not null) LoadFieldIntoEditor(_currentField); // refresh the pane
-            UpdateStatus();
-            StatusText.Text = $"Localized: {saved.Count} file(s) saved to {folder} — card updated (unsaved)." +
-                              (fail > 0 ? $" ({fail} failed)" : "");
+            try
+            {
+                // "In place" means on disk, right now — not just in the working copy.
+                WriteDoc(_doc, _doc.SourcePath);
+                _savedRoot = _doc.Root.DeepClone();
+                PendingEdits.Remove(_doc.SourcePath); // committed — no pending copy needed
+                UpdateStatus();
+                StatusText.Text = $"Localized in place and saved: {saved.Count} file(s) saved to {folder}." +
+                                  (fail > 0 ? $" ({fail} failed)" : "");
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(this, $"Saving the localized card failed:\n{ex.Message}",
+                    "Save failed", MessageBoxButton.OK, MessageBoxImage.Error);
+                UpdateStatus();
+            }
         }
         else
         {
@@ -1917,6 +1927,57 @@ public partial class MainWindow : Window
     }
 
     /// <summary>Small dialog asking only for the media file prefix.</summary>
+    private enum LocalizeMode { InPlace, Export, Cancel }
+
+    /// <summary>Mode picker for localization. A plain Yes/No/Cancel box would
+    /// force redefining what the "No" button means, so the buttons are named
+    /// after what they actually do.</summary>
+    private LocalizeMode AskLocalizeMode()
+    {
+        var result = LocalizeMode.Cancel;
+        var dlg = new Window
+        {
+            Title = "Localize card",
+            Width = 520, Height = 230,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            Owner = this,
+            ResizeMode = ResizeMode.NoResize,
+            Background = System.Windows.Media.Brushes.White,
+        };
+        var panel = new StackPanel { Margin = new Thickness(14) };
+        panel.Children.Add(new TextBlock
+        {
+            Text = "Localize the loaded card in place (its media links get rewritten), " +
+                   "or leave it as-is and export a localized copy?",
+            TextWrapping = TextWrapping.Wrap,
+        });
+        panel.Children.Add(new TextBlock
+        {
+            Margin = new Thickness(0, 8, 0, 0),
+            Text = "In Place — rewrite this card and save it over the original.\n" +
+                   "Export — save a localized copy to a new file, leaving this card as-is.\n" +
+                   "Cancel — abort localization.",
+            TextWrapping = TextWrapping.Wrap,
+        });
+        var buttons = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            HorizontalAlignment = HorizontalAlignment.Right,
+            Margin = new Thickness(0, 14, 0, 0),
+        };
+        var inPlaceBtn = new Button { Content = "In Place", IsDefault = true, Padding = new Thickness(14, 4, 14, 4), Margin = new Thickness(0, 0, 6, 0) };
+        var exportBtn = new Button { Content = "Export", Padding = new Thickness(14, 4, 14, 4), Margin = new Thickness(0, 0, 6, 0) };
+        var cancelBtn = new Button { Content = "Cancel", IsCancel = true, Padding = new Thickness(14, 4, 14, 4) };
+        inPlaceBtn.Click += (_, _) => { result = LocalizeMode.InPlace; dlg.DialogResult = true; };
+        exportBtn.Click += (_, _) => { result = LocalizeMode.Export; dlg.DialogResult = true; };
+        buttons.Children.Add(inPlaceBtn);
+        buttons.Children.Add(exportBtn);
+        buttons.Children.Add(cancelBtn);
+        panel.Children.Add(buttons);
+        dlg.Content = panel;
+        return dlg.ShowDialog() == true ? result : LocalizeMode.Cancel;
+    }
+
     private string? AskLocalizePrefix()
     {
         string? result = null;

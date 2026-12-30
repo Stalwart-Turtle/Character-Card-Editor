@@ -42,10 +42,12 @@ Built with **.NET 8 / WPF** and [AvalonEdit](https://github.com/icsharpcode/Aval
   gap): saves every linked media file into a subfolder of your SillyTavern
   `public` directory and rewrites the card's media links to root-relative
   local paths (`/img/cardassets/<card>/<file>`), so the card keeps working
-  when remote image hosts die. Requires an ST location (offers to set one);
-  asks whether to localize the loaded card in place (links rewritten in the
-  open card, unsaved until you Save) or export a localized copy (loaded card
-  untouched, Save-As dialog). The destination folder must be inside
+  when remote image hosts die. Requires an ST location (offers to set one),
+  then asks **In Place** (rewrites the links and immediately saves over the
+  original card file), **Export** (saves a localized copy to a new file,
+  leaving the loaded card untouched) or Cancel. Local links resolve in the
+  editor's Display and Creator Notes HTML views through a virtual host mapped
+  to ST's `public` directory. The destination folder must be inside
   `\public` (new folders can be created; picking elsewhere shows an *Invalid
   Folder* prompt), and you choose a file prefix — files are saved with the
   same `(prefix)-(designation).<ext>` naming used by Batch Save. Only media
