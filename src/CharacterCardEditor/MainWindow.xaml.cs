@@ -1062,6 +1062,9 @@ public partial class MainWindow : Window
         // Cards with uncommitted pending edits get a yellow border in the gallery.
         var pending = new HashSet<string>(_selCards.Where(c => PendingEdits.Has(c.Path)).Select(c => c.Path),
                                           StringComparer.OrdinalIgnoreCase);
+        // The open card's uncommitted edits live in memory until the next store
+        // flush — the border must reflect them immediately, not wait for a write.
+        if (_doc?.SourcePath is string openPath && _dirty) pending.Add(openPath);
         SelectionWeb.NavigateToString(CardGallery.BuildPage(slice, pending));
         // Record injection rides the NavigationCompleted hook (every navigation
         // recreates the page, so the engine must be re-fed after each one).
