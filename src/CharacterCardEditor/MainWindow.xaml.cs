@@ -830,6 +830,45 @@ public partial class MainWindow : Window
         LoadFieldIntoEditor(_currentField);
     }
 
+    /// <summary>Structural card change (adding/deleting a greeting) recorded as ONE
+    /// undo unit on AvalonEdit's stack, so a single Ctrl+Z / Edit-Undo removes or
+    /// restores the whole list change including the pane.</summary>
+    private sealed class GreetingListOp : ICSharpCode.AvalonEdit.Document.IUndoableOperation
+    {
+        private readonly MainWindow _w;
+        private readonly string _real;
+        private readonly int _index;
+        private readonly System.Text.Json.Nodes.JsonNode _before;
+        private readonly System.Text.Json.Nodes.JsonNode _after;
+        public GreetingListOp(MainWindow w, string real, int index,
+            System.Text.Json.Nodes.JsonNode before, System.Text.Json.Nodes.JsonNode after)
+        {
+            _w = w; _real = real; _index = index; _before = before; _after = after;
+        }
+        // Document changes are forbidden inside undo/redo traversal, so the op swaps
+        // only the card's greeting array + the navigator; the pane text is restored by
+        // the grouped document change recorded alongside this op.
+        public void Undo() => _w.ApplyGreetingSnapshot(_real, _before, _index);
+        public void Redo() => _w.ApplyGreetingSnapshot(_real, _after, _index);
+    }
+
+    /// <summary>Swaps the greeting array and refreshes the navigator WITHOUT touching
+    /// the editor document — safe to call from inside an undo/redo traversal, where
+    /// AvalonEdit forbids document changes. The pane text is restored by the grouped
+    /// document change recorded alongside the operation.</summary>
+    private void ApplyGreetingSnapshot(string real, System.Text.Json.Nodes.JsonNode snapshot, int index)
+    {
+        if (_doc is null || _currentField is null) return;
+        _doc.Data[real] = snapshot.DeepClone();
+        _greetings = (_doc.Data[real] as JsonArray ?? new JsonArray()).Select(n => CardDocument.Text(n)).ToList();
+        _greetingIndex = Math.Min(index, Math.Max(0, _greetings.Count - 1));
+        GreetingIndex.Text = _greetings.Count == 0 ? "0/0" : $"{_greetingIndex + 1}/{_greetings.Count}";
+        GreetingUp.IsEnabled = _greetingIndex < _greetings.Count - 1;
+        GreetingDown.IsEnabled = _greetingIndex > 0;
+        GreetingDeleteBtn.IsEnabled = _greetingIndex < _greetings.Count;
+        UpdateStatus();
+    }
+
     /// <summary>Appends a blank greeting to the end of the currently shown list and
     /// jumps to it, so the user can type straight into the new slot.</summary>
     private void GreetingAdd_Click(object sender, RoutedEventArgs e)
@@ -838,10 +877,20 @@ public partial class MainWindow : Window
         if (!CommitCurrentField()) return;
         var real = _currentField.Key == "Alternate Greetings" ? "alternate_greetings" : "group_only_greetings";
         var arr = _doc.Data[real] as JsonArray ?? new JsonArray();
+        var before = arr.DeepClone();
         arr.Add("");
         _doc.Data[real] = arr;
         _greetingIndex = arr.Count - 1;
-        LoadFieldIntoEditor(_currentField);
+        // One Ctrl+Z must remove the whole add, pane included: the structural op and
+        // the pane refresh are recorded as ONE undo group.
+        var stack = Editor.Document.UndoStack;
+        stack.StartUndoGroup();
+        stack.Push(new GreetingListOp(this, real, _greetingIndex, before, arr.DeepClone()));
+        // undoable:true routes the pane refresh through Document.Replace, a normal
+        // recorded document change — the TextEditor.Text setter would crash inside an
+        // open undo group (its ClearAll throws), leaving the group stuck open.
+        LoadFieldIntoEditor(_currentField, undoable: true);
+        stack.EndUndoGroup();
         UpdateStatus();
     }
 
@@ -854,12 +903,19 @@ public partial class MainWindow : Window
         if (!AskDeleteGreeting()) return;
         var real = _currentField.Key == "Alternate Greetings" ? "alternate_greetings" : "group_only_greetings";
         var arr = _doc.Data[real] as JsonArray ?? new JsonArray();
+        var before = arr.DeepClone();
         if (_greetingIndex >= 0 && _greetingIndex < arr.Count) arr.RemoveAt(_greetingIndex);
         _doc.Data[real] = arr;
         // Clamp when the last entry was removed; otherwise the same index now
         // shows the entry that shifted into its place.
         _greetingIndex = Math.Min(_greetingIndex, Math.Max(0, arr.Count - 1));
-        LoadFieldIntoEditor(_currentField);
+        // One Ctrl+Z must bring the deleted greeting back, pane included: the
+        // structural op and the pane refresh are recorded as ONE undo group.
+        var stack = Editor.Document.UndoStack;
+        stack.StartUndoGroup();
+        stack.Push(new GreetingListOp(this, real, _greetingIndex, before, arr.DeepClone()));
+        LoadFieldIntoEditor(_currentField, undoable: true); // recorded, group-safe
+        stack.EndUndoGroup();
         UpdateStatus();
     }
 
