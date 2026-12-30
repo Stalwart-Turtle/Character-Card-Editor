@@ -1872,7 +1872,8 @@ public partial class MainWindow : Window
                 PendingEdits.Remove(_doc.SourcePath); // committed — no pending copy needed
                 UpdateStatus();
                 StatusText.Text = $"Localized in place and saved: {saved.Count} file(s) saved to {folder}." +
-                                  (fail > 0 ? $" ({fail} failed)" : "");
+                                  (fail > 0 ? $" ({fail} failed)" : "") +
+                                  " Reload the SillyTavern page to see the change there (ST keeps card data in memory).";
             }
             catch (Exception ex)
             {

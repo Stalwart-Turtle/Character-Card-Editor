@@ -52,7 +52,9 @@ Built with **.NET 8 / WPF** and [AvalonEdit](https://github.com/icsharpcode/Aval
   Folder* prompt), and you choose a file prefix — files are saved with the
   same `(prefix)-(designation).<ext>` naming used by Batch Save. Only media
   links that were actually saved are rewritten; surrounding markdown/HTML
-  and any other links stay untouched.
+  and any other links stay untouched. Note: an open SillyTavern page keeps
+  card data in memory — after localizing in place, reload the ST page (F5)
+  to see the change there (the app's success status reminds you of this).
 - **Selection mode** (Card menu): a full-area card browser. *Set Card
   Directory* browses any folder; *ST Working Directory* jumps to your
   SillyTavern character cache (`data\<user>\characters` — offers to set the
