@@ -85,6 +85,36 @@ public static class PendingEdits
         }
     }
 
+    /// <summary>How many cards currently hold a pending edit.</summary>
+    public static int Count()
+    {
+        try
+        {
+            if (!Directory.Exists(StoreDir)) return 0;
+            return Directory.GetFiles(StoreDir, "*.json").Length;
+        }
+        catch
+        {
+            return 0;
+        }
+    }
+
+    /// <summary>Deletes every stored pending entry at once (Edit → Discard ALL
+    /// pending edits). Irreversible by design.</summary>
+    public static void ClearAll()
+    {
+        try
+        {
+            if (!Directory.Exists(StoreDir)) return;
+            foreach (var f in Directory.GetFiles(StoreDir, "*.json")) File.Delete(f);
+            foreach (var f in Directory.GetFiles(StoreDir, "*.tmp")) File.Delete(f);
+        }
+        catch
+        {
+            // Best effort — never throw from here.
+        }
+    }
+
     /// <summary>One-time migration of the old single-file store (pending.json)
     /// into per-card files; the legacy file is deleted afterwards. Safe to call
     /// on every startup.</summary>

@@ -137,6 +137,10 @@ Built with **.NET 8 / WPF** and [AvalonEdit](https://github.com/icsharpcode/Aval
   reads *in-app version has uncommitted edits — Revert Card to start fresh
   with the original data*, or *in-app version matches file on disk* when clean.
   A pending copy is discarded by **Save** (in place) or **Revert Card**.
+  **Edit → Discard ALL pending edits** wipes every stored working copy at
+  once: a Yes/Cancel confirmation states how many cards are affected, and the
+  open card is reverted to its load-time state too so the discarded edits can't
+  be re-flushed. Not recoverable.
 - Unknown PNG chunks and all `extensions` data survive every round-trip.
 
 ## Build & run

@@ -571,6 +571,76 @@ public partial class MainWindow : Window
         StatusText.Text = $"Card reverted to its loaded state; edit history cleared — {StateLine()}";
     }
 
+    /// <summary>Code-only Yes/Cancel confirmation for Discard ALL pending edits
+    /// (a plain MessageBox would render Yes/No instead of Yes/Cancel).</summary>
+    private bool AskDiscardAll(int n)
+    {
+        var result = false;
+        var dlg = new Window
+        {
+            Title = "Discard ALL pending edits",
+            Width = 560, Height = 210,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            Owner = this,
+            ResizeMode = ResizeMode.NoResize,
+            Background = System.Windows.Media.Brushes.White,
+        };
+        var panel = new StackPanel { Margin = new Thickness(14) };
+        panel.Children.Add(new TextBlock
+        {
+            Text = $"Warning - You have currently have pending edits on {n} card(s).  " +
+                   "Discarding all pending edits is not recoverable.  " +
+                   "Press Yes to discard, or press Cancel to keep the current pending edits.",
+            TextWrapping = TextWrapping.Wrap,
+        });
+        var buttons = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            HorizontalAlignment = HorizontalAlignment.Right,
+            Margin = new Thickness(0, 16, 0, 0),
+        };
+        var yesBtn = new Button { Content = "Yes", IsDefault = true, Padding = new Thickness(16, 4, 16, 4), Margin = new Thickness(0, 0, 6, 0) };
+        var cancelBtn = new Button { Content = "Cancel", IsCancel = true, Padding = new Thickness(16, 4, 16, 4) };
+        yesBtn.Click += (_, _) => { result = true; dlg.DialogResult = true; };
+        buttons.Children.Add(yesBtn);
+        buttons.Children.Add(cancelBtn);
+        panel.Children.Add(buttons);
+        dlg.Content = panel;
+        return dlg.ShowDialog() == true && result;
+    }
+
+    /// <summary>Edit → Discard ALL pending edits: deletes every stored working
+    /// copy at once. The open card is reverted to its load-time state too when it
+    /// carries edits (stored or still in the pane), so the discarded edits can't
+    /// be re-flushed by the autosave timer. Irreversible by design.</summary>
+    private void DiscardAllPending_Click(object sender, RoutedEventArgs e)
+    {
+        int n = PendingEdits.Count();
+        if (!AskDiscardAll(n)) return;
+
+        bool openCarriesEdits = _doc?.SourcePath is not null &&
+            (PendingEdits.Get(_doc.SourcePath) is not null || _dirty);
+        PendingEdits.ClearAll();
+
+        if (_doc is not null && _originalRoot is not null && openCarriesEdits)
+        {
+            _doc.Root = _originalRoot.DeepClone();
+            Editor.Document.UndoStack.ClearAll();
+            _greetingIndex = 0;
+            _lastFieldKey = null;
+            _htmlMode = false;
+            SpecLabel.Text = $"{_doc.Spec}  v{_doc.SpecVersion}";
+            NameLabel.Text = _doc.DisplayName;
+            BuildFieldButtons();
+            SelectField(null);
+            UpdateStatus();
+        }
+
+        StatusText.Text = _doc is not null
+            ? $"All pending edits discarded ({n} card(s)) — {StateLine()}"
+            : $"All pending edits discarded ({n} card(s)).";
+    }
+
     private void UpdateInfoBar(FieldDef f)
     {
         InfoTitle.Text = f.Label;

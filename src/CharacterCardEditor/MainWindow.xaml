@@ -80,6 +80,8 @@
                           ToolTip="Discard the current uncommitted edit to the selected field"/>
                 <MenuItem Header="Revert _Card" Click="RevertCard_Click"
                           ToolTip="Revert the whole card to its loaded state and erase the edit history"/>
+                <MenuItem Header="Discard _ALL pending edits" Click="DiscardAllPending_Click"
+                          ToolTip="Delete every card's stored uncommitted working copies — not recoverable"/>
             </MenuItem>
             <MenuItem Header="_Card">
                 <MenuItem x:Name="SelectionModeItem" Header="_Selection Mode" IsCheckable="True" IsChecked="True"
