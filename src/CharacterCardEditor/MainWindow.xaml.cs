@@ -1167,8 +1167,14 @@ public partial class MainWindow : Window
                     foreach (var el in arr.EnumerateArray())
                     {
                         var p = el.GetString() ?? "";
-                        if (_selByPath.TryGetValue(p, out var e)) mapped.Add(e);
-                        else if (_pendingLookup.TryGetValue(p, out var pe)) mapped.Add(pe);
+                        if (_selPendingOnly)
+                        {
+                            // Filter active: only pending cards may surface, even
+                            // though the engine index also holds the browsed
+                            // folder's records.
+                            if (_pendingLookup.TryGetValue(p, out var pe)) mapped.Add(pe);
+                        }
+                        else if (_selByPath.TryGetValue(p, out var e)) mapped.Add(e);
                     }
                 _visible = mapped;
                 _searchMapped = true;
