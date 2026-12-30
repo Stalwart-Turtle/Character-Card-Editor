@@ -92,8 +92,10 @@ Built with **.NET 8 / WPF** and [AvalonEdit](https://github.com/icsharpcode/Aval
     **Edit / Display** toggle. Display renders the message the way
     SillyTavern does — macros substituted (`{{char}}`, `{{user}}`, the spec's
     curly-brace set), markdown converted by the same Showdown build and
-    options SillyTavern uses (vendored `showdown.min.js` 2.1.0, MIT),
-    embedded images (`data:` URIs and URLs) shown, ST-style dark chat styling.
+    options SillyTavern uses (vendored `showdown.min.js` 2.1.0, MIT), plus
+    SillyTavern's underscore-italic extension so `_text_` renders as
+    *text* just like in ST, embedded images (`data:` URIs and URLs) shown,
+    ST-style dark chat styling.
   - *Creator Notes* gets a **Plain Text / HTML** toggle that renders the
     field's HTML in the same engine (graphics and CSS animations included).
   - Both fall back to a simplified read-only view if the WebView2 Evergreen

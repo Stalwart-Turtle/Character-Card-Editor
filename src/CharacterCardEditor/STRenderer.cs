@@ -193,6 +193,18 @@ public static class STRenderer
                 text = globals.converter._dispatch('unhashHTMLSpans.after', text, globals);
                 return text;
               });
+              // ST's showdown-underscore extension (public/scripts/showdown-underscore.js):
+              // single-underscore words become <em>, outside <code>/<style> spans.
+              var underscoreExt = [{
+                type: 'output',
+                regex: /(<code(?:\s+[^>]*)?>[\s\S]*?<\/code>|<style(?:\s+[^>]*)?>[\s\S]*?<\/style>)|\b(?<!_)_(?!_)(.*?)(?<!_)_(?!_)\b/gi,
+
+                replace: function (match, tagContent, italicContent) {
+                  if (tagContent) return match;
+                  if (italicContent) return '<em>' + italicContent + '</em>';
+                  return match;
+                },
+              }];
               // Same options as SillyTavern reloadMarkdownProcessor().
               var converter = new showdown.Converter({
                 emoji: true,
@@ -202,7 +214,8 @@ public static class STRenderer
                 underline: true,
                 simpleLineBreaks: true,
                 strikethrough: true,
-                disableForced4SpacesIndentedSublists: true
+                disableForced4SpacesIndentedSublists: true,
+                extensions: underscoreExt
               });
               var html = converter.makeHtml(text);
               html = html.replace(/<code(.*)>[\s\S]*?<\/code>/g, function (m) {
