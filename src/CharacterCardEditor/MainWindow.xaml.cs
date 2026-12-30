@@ -1046,7 +1046,10 @@ public partial class MainWindow : Window
         SelectionNote.Visibility = Visibility.Collapsed;
         SelectionList.Visibility = Visibility.Collapsed;
         SelectionWeb.Visibility = Visibility.Visible;
-        SelectionWeb.NavigateToString(CardGallery.BuildPage(slice));
+        // Cards with uncommitted pending edits get a yellow border in the gallery.
+        var pending = new HashSet<string>(_selCards.Where(c => PendingEdits.Has(c.Path)).Select(c => c.Path),
+                                          StringComparer.OrdinalIgnoreCase);
+        SelectionWeb.NavigateToString(CardGallery.BuildPage(slice, pending));
         // Record injection rides the NavigationCompleted hook (every navigation
         // recreates the page, so the engine must be re-fed after each one).
     }

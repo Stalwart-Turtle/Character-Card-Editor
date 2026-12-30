@@ -85,6 +85,20 @@ public static class PendingEdits
         }
     }
 
+    /// <summary>True when this card currently holds a pending (uncommitted) edit.
+    /// Used to highlight edited cards in the Selection-mode gallery.</summary>
+    public static bool Has(string path)
+    {
+        try
+        {
+            return File.Exists(EntryFile(path));
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
     /// <summary>How many cards currently hold a pending edit.</summary>
     public static int Count()
     {

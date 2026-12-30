@@ -67,7 +67,9 @@ Built with **.NET 8 / WPF** and [AvalonEdit](https://github.com/icsharpcode/Aval
   under a second. Cards render as uniform 2:3 letterboxed tiles — six per
   row at the default window size, more when wider or maximized. The app
   launches straight into Selection mode (a card passed on the command line
-  still opens directly in Edit mode).
+  still opens directly in Edit mode). Cards carrying uncommitted pending
+  edits get a yellow border around their tile, so work-in-progress cards are
+  obvious at a glance.
   The bottom bar holds a per-page dropdown (50/100/150/200) and a
   ▲ Page X / Y ▼ navigator. Double-click a card to open it in Edit mode;
   right-click offers *Edit* or *Extract Media* (opens the card and switches

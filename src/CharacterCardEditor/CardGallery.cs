@@ -13,7 +13,7 @@ namespace CharacterCardEditor;
 /// </summary>
 public static class CardGallery
 {
-    public static string BuildPage(IReadOnlyList<string> files)
+    public static string BuildPage(IReadOnlyList<string> files, HashSet<string>? pendingPaths = null)
     {
         var sb = new StringBuilder();
         sb.Append("<!DOCTYPE html><html><head><meta charset=\"utf-8\"><style>\n");
@@ -21,6 +21,7 @@ public static class CardGallery
         sb.Append("#grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:8px;padding:8px;}\n");
         sb.Append(".tile{aspect-ratio:2/3;background:#141517;border:1px solid #3c3f44;border-radius:6px;overflow:hidden;display:flex;flex-direction:column;cursor:pointer;}\n");
         sb.Append(".tile:hover{border-color:#38c6e6;box-shadow:0 0 8px rgba(56,198,230,0.5);}\n");
+        sb.Append(".tile.pend{border:2px solid #ffd23f;box-shadow:0 0 7px rgba(255,210,63,0.45);}\n");
         sb.Append(".tile img{width:100%;flex:1;min-height:0;object-fit:contain;}\n");
         sb.Append(".ph{flex:1;display:flex;align-items:center;justify-content:center;color:#808080;font-size:13px;font-weight:600;}\n");
         sb.Append(".cap{background:#1b1c1f;color:#c6cbd1;font-size:14px;padding:3px 6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}\n");
@@ -30,7 +31,9 @@ public static class CardGallery
         {
             string name = Path.GetFileName(file);
             string ext = Path.GetExtension(name).ToLowerInvariant();
-            sb.Append("<div class=\"tile\" data-p=\"").Append(Escape(file)).Append("\" title=\"").Append(Escape(name)).Append("\">");
+            bool pend = pendingPaths is not null && pendingPaths.Contains(file);
+            sb.Append("<div class=\"").Append(pend ? "tile pend" : "tile")
+              .Append("\" data-p=\"").Append(Escape(file)).Append("\" title=\"").Append(Escape(name)).Append("\">");
             if (ext == ".png")
                 sb.Append("<img src=\"https://cardassets.local/").Append(Uri.EscapeDataString(name))
                   .Append("\" loading=\"lazy\">");
