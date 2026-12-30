@@ -460,8 +460,9 @@ public static class CardFile
             if (d[k] is not null) { stash[k] = d[k]?.DeepClone(); d[k] = null; }
         if (stash.Count > 0)
         {
-            d["extensions"] ??= new JsonObject();
-            ((JsonObject)d["extensions"])["ccv3"] = stash;
+            var ext = d["extensions"] as JsonObject ?? new JsonObject();
+            d["extensions"] = ext;
+            ext["ccv3"] = stash;
         }
         d["creator_notes"] ??= "";
         d["creator_notes"] = "This card is a V3 card loaded as V2. Some fields may be lost.\n" + CardDocument.Text(d["creator_notes"]);

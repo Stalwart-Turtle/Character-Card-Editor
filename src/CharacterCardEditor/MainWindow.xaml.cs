@@ -2325,8 +2325,9 @@ public partial class MainWindow : Window
                         if (data[k] is not null) { stash[k] = data[k]!.DeepClone(); data[k] = null; }
                     if (stash.Count > 0)
                     {
-                        data["extensions"] ??= new JsonObject();
-                        ((JsonObject)data["extensions"])["ccv3"] = stash;
+                        var ext = data["extensions"] as JsonObject ?? new JsonObject();
+                        data["extensions"] = ext;
+                        ext["ccv3"] = stash;
                     }
                 }
                 _doc.Root["spec"] = "chara_card_v2";
