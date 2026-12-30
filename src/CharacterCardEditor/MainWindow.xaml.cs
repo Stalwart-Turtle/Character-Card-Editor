@@ -1639,12 +1639,18 @@ public partial class MainWindow : Window
             Background = System.Windows.Media.Brushes.White,
         };
         var panel = new StackPanel { Margin = new Thickness(14) };
-        panel.Children.Add(new TextBlock
+        var prefixBox = new TextBox { Text = _doc?.DisplayName ?? "Media" };
+        var example = new TextBlock { TextWrapping = TextWrapping.Wrap };
+        void UpdateBatchExample()
         {
-            Text = $"Save all {_scanItems.Count} scanned media item(s) at original resolution, " +
-                   "named (prefix)-(designation).<ext> — e.g. Hunt-01-01.png, Hunt-02-01.png",
-            TextWrapping = TextWrapping.Wrap,
-        });
+            var ex = SanitizePrefix(prefixBox.Text);
+            if (ex.Length == 0) ex = "Media";
+            example.Text = $"Save all {_scanItems.Count} scanned media item(s) at original resolution, " +
+                           $"named (prefix)-(designation).<ext> — e.g. {ex}-01-01.png, {ex}-02-01.png";
+        }
+        UpdateBatchExample();
+        prefixBox.TextChanged += (_, _) => UpdateBatchExample();
+        panel.Children.Add(example);
 
         var folderRow = new DockPanel { Margin = new Thickness(0, 10, 0, 6) };
         var browse = new Button
@@ -1663,7 +1669,6 @@ public partial class MainWindow : Window
         {
             Text = "Prefix:", Width = 46, VerticalAlignment = VerticalAlignment.Center,
         });
-        var prefixBox = new TextBox { Text = _doc?.DisplayName ?? "Media" };
         prefixRow.Children.Add(prefixBox);
         panel.Children.Add(prefixRow);
 
@@ -1700,8 +1705,7 @@ public partial class MainWindow : Window
                 return;
             }
             // Strip characters that are invalid in Windows file names.
-            chosenPrefix = string.Concat(prefixBox.Text.Trim()
-                .Select(c => "<>:\\/?*|".Contains(c) ? '-' : c));
+            chosenPrefix = SanitizePrefix(prefixBox.Text);
             chosenFolder = folderBox.Text.Trim();
             dlg.DialogResult = true;
         };
@@ -2037,18 +2041,23 @@ public partial class MainWindow : Window
             Background = System.Windows.Media.Brushes.White,
         };
         var panel = new StackPanel { Margin = new Thickness(14) };
-        panel.Children.Add(new TextBlock
+        var prefixBox = new TextBox { Text = _doc?.DisplayName ?? "Media" };
+        var example = new TextBlock { TextWrapping = TextWrapping.Wrap };
+        void UpdateLocalizeExample()
         {
-            Text = $"File name prefix for the saved media, e.g. '{_doc?.DisplayName ?? "Hunt"}' " +
-                   "yields Hunt-01-01.png … and Hunt-CN-01.png …",
-            TextWrapping = TextWrapping.Wrap,
-        });
+            var ex = SanitizePrefix(prefixBox.Text);
+            if (ex.Length == 0) ex = "Media";
+            example.Text = $"File name prefix for the saved media, e.g. '{ex}' " +
+                           $"yields {ex}-01-01.png … and {ex}-CN-01.png …";
+        }
+        UpdateLocalizeExample();
+        prefixBox.TextChanged += (_, _) => UpdateLocalizeExample();
+        panel.Children.Add(example);
         var row = new DockPanel { Margin = new Thickness(0, 12, 0, 12) };
         row.Children.Add(new TextBlock
         {
             Text = "Prefix:", Width = 46, VerticalAlignment = VerticalAlignment.Center,
         });
-        var prefixBox = new TextBox { Text = _doc?.DisplayName ?? "Media" };
         row.Children.Add(prefixBox);
         panel.Children.Add(row);
         var buttons = new StackPanel
@@ -2070,11 +2079,16 @@ public partial class MainWindow : Window
                     MessageBoxButton.OK, MessageBoxImage.Warning);
                 return;
             }
-            result = string.Concat(prefixBox.Text.Trim().Select(c => "<>:\\/?*|".Contains(c) ? '-' : c));
+            result = SanitizePrefix(prefixBox.Text);
             dlg.DialogResult = true;
         };
         return dlg.ShowDialog() == true ? result : null;
     }
+
+    /// <summary>Strips characters invalid in Windows file names; shared by the
+    /// prefix dialogs so the live example always matches what gets saved.</summary>
+    private static string SanitizePrefix(string text) =>
+        string.Concat(text.Trim().Select(c => "<>:\\/?*|".Contains(c) ? '-' : c));
 
     /// <summary>File extension from magic bytes first (most reliable), then
     /// Content-Type, then the URL's own extension.</summary>
