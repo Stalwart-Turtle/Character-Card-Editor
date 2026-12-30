@@ -131,6 +131,9 @@
                                FontWeight="SemiBold" Margin="10,0" Foreground="#FFC9CCD1"/>
                     <Button x:Name="SelPageDown" Content="▼" Padding="10,2" Click="SelPageDown_Click"
                             ToolTip="Next page"/>
+                    <TextBlock x:Name="SelSearchStats" Text="" VerticalAlignment="Center"
+                               Margin="16,0,0,0" Foreground="#FFC9CCD1" Visibility="Collapsed"
+                               ToolTip="Cards shown / hidden by the active search"/>
                 </StackPanel>
                 <TextBlock x:Name="StatusText" Grid.Column="2" HorizontalAlignment="Right"
                            Foreground="#FFC9CCD1" TextTrimming="CharacterEllipsis"

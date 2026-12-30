@@ -1006,6 +1006,16 @@ public partial class MainWindow : Window
         _visible = string.IsNullOrEmpty(SearchBox.Text)
             ? ApplySort(_selCards, AppSettings.SelSort)
             : ApplySearchRank(_selCards, SearchBox.Text);
+        UpdateSearchStats();
+    }
+
+    /// <summary>Bottom-bar readout shown only while a search is active:
+    /// "N results | M Cards Hidden" just right of the page navigator.</summary>
+    private void UpdateSearchStats()
+    {
+        bool active = _mode == EditorMode.Selection && !string.IsNullOrEmpty(SearchBox.Text);
+        SelSearchStats.Text = $"{_visible.Count} results | {_selCards.Count - _visible.Count} Cards Hidden";
+        SelSearchStats.Visibility = active ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private void SortChanged(object sender, SelectionChangedEventArgs e)
