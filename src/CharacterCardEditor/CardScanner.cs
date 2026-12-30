@@ -1,49 +1,56 @@
 using System.IO;
 using System.IO.Compression;
 using System.Text;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 
 namespace CharacterCardEditor;
 
 /// <summary>
 /// Fast character-card detection for the Selection mode browser. Scans a
-/// folder for card files and collects each card's display name (used by the
-/// SillyTavern-style search) and last-write time (used by Newest/Oldest sort)
-/// alongside the path. PNGs are walked by chunk header (skipping IDAT payloads
-/// with Seek), reading the first chara/ccv3 tEXt payload to pull the name;
-/// .charx reads its root card.json; .json files get a small prefix sniff plus
-/// a full parse for the name.
+/// folder for card files and collects each card's display name (fallback
+/// search + sort), its last-write time (Newest/Oldest sort) and a compact
+/// JSON "record" of the fields SillyTavern's fuzzy search reads (name,
+/// description, first message, creator notes, …) so the gallery page can run
+/// the real fuse.js engine over them. PNGs are walked by chunk header
+/// (skipping IDAT payloads with Seek); .charx reads its root card.json;
+/// .json files get a small prefix sniff plus a full parse.
 /// </summary>
 public static class CardScanner
 {
     /// <summary>One discovered card file.</summary>
-    public sealed record CardEntry(string Path, string Name, DateTime LastWrite);
+    public sealed record CardEntry(string Path, string Name, DateTime LastWrite, string SearchJson);
+
+    /// <summary>The text fields ST's fuzzySearchCharacters scores (power-user.js).</summary>
+    private static readonly string[] TextFieldKeys =
+        { "description", "mes_example", "scenario", "personality", "first_mes", "creator_notes", "creator" };
 
     public static List<CardEntry> Scan(string dir)
     {
         var result = new List<CardEntry>();
         foreach (var file in Directory.EnumerateFiles(dir))
         {
-            string? name = null;
+            string? name = null, record = null;
             bool card = Path.GetExtension(file).ToLowerInvariant() switch
             {
-                ".png"   => PngScan(file, out name),
-                ".charx" => CharxScan(file, out name),
-                ".json"  => JsonScan(file, out name),
+                ".png"   => PngScan(file, out name, out record),
+                ".charx" => CharxScan(file, out name, out record),
+                ".json"  => JsonScan(file, out name, out record),
                 _        => false,
             };
-            if (card)
-                result.Add(new CardEntry(file, name ?? Path.GetFileNameWithoutExtension(file),
-                                         File.GetLastWriteTime(file)));
+            if (!card) continue;
+            string stem = Path.GetFileNameWithoutExtension(file);
+            result.Add(new CardEntry(file, name ?? stem, File.GetLastWriteTime(file),
+                record ?? BuildRecordJson(file, name ?? stem, "")));
         }
         result.Sort((a, b) => string.Compare(Path.GetFileName(a.Path), Path.GetFileName(b.Path),
                                              StringComparison.OrdinalIgnoreCase));
         return result;
     }
 
-    private static bool PngScan(string path, out string? name)
+    private static bool PngScan(string path, out string? name, out string? record)
     {
-        name = null;
+        name = null; record = null;
         try
         {
             using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
@@ -60,25 +67,31 @@ public static class CardScanner
                 if (type == "IEND") return false;
                 if (type is "tEXt" or "zTXt" or "iTXt")
                 {
-                    var (keyword, consumed) = ReadKeyword(fs, len);
+                    var (keyword, read, keywordEnd) = ReadKeyword(fs, len);
                     if (keyword.Equals("chara", StringComparison.OrdinalIgnoreCase) ||
                         keyword.Equals("ccv3", StringComparison.OrdinalIgnoreCase))
                     {
                         if (type == "tEXt")
                         {
-                            // read the rest of the payload and try to pull the card name
-                            fs.Seek(consumed, SeekOrigin.Current);
-                            long rest = len - consumed;
+                            // ReadKeyword left us at bodyStart+read; step back to the
+                            // payload (keyword+NUL) and read the remaining body bytes.
+                            fs.Seek(keywordEnd - read, SeekOrigin.Current);
+                            long rest = len - keywordEnd;
                             if (rest > 0 && rest < 16 * 1024 * 1024)
                             {
                                 var payload = new byte[rest];
-                                int read = fs.Read(payload, 0, payload.Length);
-                                name = NameFromBase64CardJson(payload, read);
+                                int got = fs.Read(payload, 0, payload.Length);
+                                string? json = DecodeBase64Json(payload, got);
+                                if (json is not null)
+                                {
+                                    name = NameFromCardJson(json);
+                                    record = BuildRecordJson(path, name, json);
+                                }
                             }
                         }
                         return true;
                     }
-                    fs.Seek(len - consumed + 4, SeekOrigin.Current);
+                    fs.Seek(len - read + 4, SeekOrigin.Current);
                     remaining -= 12 + len;
                     continue;
                 }
@@ -94,20 +107,22 @@ public static class CardScanner
     }
 
     /// <summary>Reads a PNG text chunk's NUL-terminated keyword without reading the whole
-    /// payload. Returns the keyword and how many body bytes were consumed (the caller
-    /// skips the rest).</summary>
-    private static (string Keyword, int Consumed) ReadKeyword(FileStream fs, long chunkLen)
+    /// payload. Returns the keyword, how many bytes were read from the stream, and the
+    /// keyword's byte extent in the body (keyword length + 1 for the NUL) so the caller
+    /// can position on the payload.</summary>
+    private static (string Keyword, int Read, int KeywordEnd) ReadKeyword(FileStream fs, long chunkLen)
     {
         var buf = new byte[Math.Min(chunkLen, 256)];
         int n = fs.Read(buf, 0, buf.Length);
         int nul = Array.IndexOf(buf, (byte)0, 0, n);
+        int kwEnd = nul >= 0 ? nul + 1 : n;
         string keyword = Encoding.UTF8.GetString(buf, 0, nul >= 0 ? nul : n);
-        return (keyword, n);
+        return (keyword, n, kwEnd);
     }
 
-    private static bool CharxScan(string path, out string? name)
+    private static bool CharxScan(string path, out string? name, out string? record)
     {
-        name = null;
+        name = null; record = null;
         try
         {
             using var zip = ZipFile.OpenRead(path);
@@ -115,7 +130,9 @@ public static class CardScanner
                                                                       StringComparison.OrdinalIgnoreCase));
             if (entry is null) return false;
             using var reader = new StreamReader(entry.Open());
-            name = NameFromCardJson(reader.ReadToEnd());
+            string json = reader.ReadToEnd();
+            name = NameFromCardJson(json);
+            record = BuildRecordJson(path, name, json);
             return true;
         }
         catch
@@ -124,9 +141,9 @@ public static class CardScanner
         }
     }
 
-    private static bool JsonScan(string path, out string? name)
+    private static bool JsonScan(string path, out string? name, out string? record)
     {
-        name = null;
+        name = null; record = null;
         try
         {
             using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
@@ -137,7 +154,9 @@ public static class CardScanner
                 !head.Contains("\"first_mes\"", StringComparison.OrdinalIgnoreCase) &&
                 !head.Contains("\"description\"", StringComparison.OrdinalIgnoreCase))
                 return false;
-            name = NameFromCardJson(File.ReadAllText(path));
+            string json = File.ReadAllText(path);
+            name = NameFromCardJson(json);
+            record = BuildRecordJson(path, name, json);
             return true;
         }
         catch
@@ -147,8 +166,8 @@ public static class CardScanner
     }
 
     /// <summary>Decodes a base64 tEXt payload (whitespace/newline tolerant, padding
-    /// repaired) and extracts the card's display name.</summary>
-    private static string? NameFromBase64CardJson(byte[] payload, int len)
+    /// repaired) to UTF-8 JSON text.</summary>
+    private static string? DecodeBase64Json(byte[] payload, int len)
     {
         try
         {
@@ -158,8 +177,7 @@ public static class CardScanner
                 if (ch is not (' ' or '\r' or '\n' or '\t')) sb.Append(ch);
             string b64 = sb.ToString();
             while (b64.Length % 4 != 0) b64 += "=";
-            byte[] json = Convert.FromBase64String(b64);
-            return NameFromCardJson(Encoding.UTF8.GetString(json));
+            return Encoding.UTF8.GetString(Convert.FromBase64String(b64));
         }
         catch
         {
@@ -181,5 +199,34 @@ public static class CardScanner
         {
             return null;
         }
+    }
+
+    /// <summary>Compact {"path", "name", "data":{…searchable fields}} record for the
+    /// fuzzy engine. Unparseable cards still get a record (name-only) so they remain
+    /// searchable by name.</summary>
+    private static string BuildRecordJson(string path, string? name, string cardJson)
+    {
+        var rec = new JsonObject { ["path"] = path, ["name"] = name ?? "" };
+        var d = new JsonObject();
+        foreach (var k in TextFieldKeys) d[k] = "";
+        d["tags"] = new JsonArray();
+        d["alternate_greetings"] = new JsonArray();
+        try
+        {
+            if (JsonNode.Parse(cardJson) is JsonObject root)
+            {
+                var data = root["data"] as JsonObject ?? root;
+                foreach (var k in TextFieldKeys)
+                {
+                    var node = data[k];
+                    if (node is JsonValue jv && jv.TryGetValue<string>(out var s)) d[k] = s;
+                }
+                foreach (var k in new[] { "tags", "alternate_greetings" })
+                    if (data[k] is JsonArray arr) d[k] = arr.DeepClone();
+            }
+        }
+        catch { /* keep the empty-field record */ }
+        rec["data"] = d;
+        return rec.ToJsonString(new JsonSerializerOptions { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping });
     }
 }

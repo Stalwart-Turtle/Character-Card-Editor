@@ -67,11 +67,18 @@ Built with **.NET 8 / WPF** and [AvalonEdit](https://github.com/icsharpcode/Aval
   right-click offers *Edit* or *Extract Media* (opens the card and switches
   straight to Extraction mode). The top bar carries a **Sort** dropdown
   (A-Z, Z-A, Newest, Oldest — by card name or file date, the last choice is
-  remembered) and a **Search** box that filters the folder exactly like
-  SillyTavern's character search: case- and accent-insensitive substring
-  match on the card name, with the most relevant cards (prefix matches
-  first) ranked on top. Sorting is suspended while a search is active and
-  returns when the box is emptied or *Clear Search* is pressed.
+  remembered) and a **Search** box that filters the folder the way
+  SillyTavern's character search does with fuzzy search enabled: the same
+  Fuse.js engine (vendored, Apache-2.0) with SillyTavern's exact
+  configuration, scoring each card's name, description, example dialogue,
+  scenario, personality, first message, creator notes, creator, tags and
+  greetings — so the same query returns the same cards, in the same
+  relevance order, as your SillyTavern install, and the bottom bar shows
+  "N results | M Cards Hidden". While the index is being built (a second
+  or two after a scan) the box falls back to SillyTavern's default
+  case- and accent-insensitive name match. Sorting is suspended while a
+  search is active and returns when the box is emptied or *Clear Search*
+  is pressed.
 - **Rendered previews** (read-only) in the info bar toggle:
   - *First Message / Alternate Greetings / Group-Only Greetings* get an
     **Edit / Display** toggle. Display renders the message the way

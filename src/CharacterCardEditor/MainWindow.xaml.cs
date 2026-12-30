@@ -820,6 +820,11 @@ public partial class MainWindow : Window
     private bool _selWebReady;
     private bool _selWebBroken;
     private bool _selMsgHooked;
+    private Dictionary<string, CardScanner.CardEntry> _selByPath =
+        new(StringComparer.OrdinalIgnoreCase);
+    private bool _fuzzyReady;      // gallery page's fuse.js engine is indexed
+    private bool _fuzzyBusy;       // a __doSearch round-trip is in flight
+    private bool _injecting;       // a record-push round is in flight
 
     private const string CardVirtualHost = "cardassets.local";
 
@@ -863,8 +868,10 @@ public partial class MainWindow : Window
             return;
         }
         _selCards = cards;
+        _selByPath = cards.ToDictionary(c => c.Path, c => c, StringComparer.OrdinalIgnoreCase);
         _selScannedDir = dir;
         _selPage = 1;
+        _fuzzyReady = false;
         RecomputeVisible();
         await RenderSelectionPageAsync();
     }
@@ -918,6 +925,93 @@ public partial class MainWindow : Window
         SelectionList.Visibility = Visibility.Collapsed;
         SelectionWeb.Visibility = Visibility.Visible;
         SelectionWeb.NavigateToString(CardGallery.BuildPage(slice));
+        // Record injection rides the NavigationCompleted hook (every navigation
+        // recreates the page, so the engine must be re-fed after each one).
+    }
+
+    /// <summary>Pushes every scanned card's searchable fields into the gallery page
+    /// (chunked, ~512 KB per ExecuteScriptAsync call) and indexes them with fuse.js.
+    /// Until the 'fuzzyready' message arrives, searches fall back to the substring
+    /// name match.</summary>
+    private async Task InjectSearchRecordsAsync()
+    {
+        if (_injecting || !_selWebReady || _selWebBroken || _selCards.Count == 0) return;
+        _injecting = true;
+        try
+        {
+            string firstRec = _selCards[0].SearchJson;
+            ProbeLog("csharp rec0=" + firstRec.Substring(0, Math.Min(500, firstRec.Length)));
+            const int chunkLimit = 512 * 1024;
+            int chunks = 0;
+            var sb = new StringBuilder("[");
+            bool first = true;
+            foreach (var c in _selCards)
+            {
+                if (!first && sb.Length + c.SearchJson.Length + 1 > chunkLimit)
+                {
+                    sb.Append(']');
+                    await SelectionWeb.CoreWebView2.ExecuteScriptAsync(
+                        $"window.__addRecs({System.Text.Json.JsonSerializer.Serialize(sb.ToString())});");
+                    chunks++;
+                    sb = new StringBuilder("[");
+                    first = true;
+                }
+                sb.Append(first ? c.SearchJson : "," + c.SearchJson);
+                first = false;
+            }
+            sb.Append(']');
+            await SelectionWeb.CoreWebView2.ExecuteScriptAsync(
+                $"window.__addRecs({System.Text.Json.JsonSerializer.Serialize(sb.ToString())});");
+            chunks++;
+            await SelectionWeb.CoreWebView2.ExecuteScriptAsync("window.__buildFuse();");
+            string errRaw = await SelectionWeb.CoreWebView2.ExecuteScriptAsync("window.__searchErr || '';");
+            string rec0 = await SelectionWeb.CoreWebView2.ExecuteScriptAsync(
+                "JSON.stringify(window.__recs[0] || null).slice(0, 600);");
+            ProbeLog($"injection done: {chunks} chunk(s), records={_selCards.Count}, searchErr={errRaw}, rec0={rec0}");
+        }
+        catch (Exception ex)
+        {
+            _fuzzyReady = false; // substring fallback stays in charge
+            ProbeLog("injection failed: " + ex.Message.Split('\n')[0]);
+        }
+        finally { _injecting = false; }
+    }
+
+    /// <summary>Relevance search via the page's fuse.js engine (ST's fuzzy_search
+    /// configuration); results arrive pre-sorted best-first, exactly as ST orders
+    /// them.</summary>
+    private async Task RunFuzzySearchAsync(string term)
+    {
+        if (_fuzzyBusy || !_selWebReady || _selWebBroken) return;
+        _fuzzyBusy = true;
+        try
+        {
+            string raw = await SelectionWeb.CoreWebView2.ExecuteScriptAsync(
+                $"window.__doSearch({System.Text.Json.JsonSerializer.Serialize(term)});");
+            using var doc = System.Text.Json.JsonDocument.Parse(
+                System.Text.Json.JsonSerializer.Deserialize<string>(raw) ?? "{}");
+            bool ready = !doc.RootElement.TryGetProperty("ready", out var rEl) || rEl.GetBoolean();
+            if (ready)
+            {
+                var mapped = new List<CardScanner.CardEntry>();
+                if (doc.RootElement.TryGetProperty("paths", out var arr))
+                    foreach (var el in arr.EnumerateArray())
+                        if (_selByPath.TryGetValue(el.GetString() ?? "", out var e)) mapped.Add(e);
+                _visible = mapped;
+            }
+            else
+            {
+                RecomputeVisible(); // page not indexed yet — substring fallback
+            }
+            UpdateSearchStats();
+            _selPage = 1;
+            await RenderSelectionPageAsync();
+        }
+        catch
+        {
+            /* keep the last visible list; substring fallback covers the rest */
+        }
+        finally { _fuzzyBusy = false; }
     }
 
     private void UpdateSelDirText()
@@ -1030,6 +1124,17 @@ public partial class MainWindow : Window
 
     private void SelPageNav_SizeChanged(object sender, SizeChangedEventArgs e) => UpdateSearchStats();
 
+    /// <summary>TEMPORARY debug channel for the Selection-mode fuzzy-search work.</summary>
+    private static void ProbeLog(string line)
+    {
+        try
+        {
+            File.AppendAllText(Path.Combine(Path.GetTempPath(), "cceprobe.log"),
+                $"{DateTime.Now:HH:mm:ss.fff} {line}{Environment.NewLine}");
+        }
+        catch { /* debug only */ }
+    }
+
     private void SortChanged(object sender, SelectionChangedEventArgs e)
     {
         if (_mode != EditorMode.Selection) return;
@@ -1054,9 +1159,24 @@ public partial class MainWindow : Window
     {
         // Sorting is suspended while a search is active; the list is relevance-ordered.
         SortCombo.IsEnabled = string.IsNullOrEmpty(SearchBox.Text);
-        if (_selCards.Count > 0)
+        string term = SearchBox.Text;
+        if (string.IsNullOrEmpty(term))
         {
-            RecomputeVisible();
+            if (_selCards.Count > 0)
+            {
+                RecomputeVisible();
+                _selPage = 1;
+                _ = RenderSelectionPageAsync();
+            }
+            return;
+        }
+        if (_selWebReady && !_selWebBroken && _fuzzyReady)
+        {
+            _ = RunFuzzySearchAsync(term);
+        }
+        else if (_selCards.Count > 0)
+        {
+            RecomputeVisible(); // substring fallback until the fuzzy engine is ready
             _selPage = 1;
             _ = RenderSelectionPageAsync();
         }
@@ -1209,6 +1329,9 @@ public partial class MainWindow : Window
             {
                 _selMsgHooked = true;
                 SelectionWeb.CoreWebView2.WebMessageReceived += OnSelectionWebMessage;
+                // Each navigation rebuilds the page; re-push records + rebuild the
+                // fuse index afterwards so search keeps working across pages.
+                SelectionWeb.CoreWebView2.NavigationCompleted += (_, _) => _ = InjectSearchRecordsAsync();
             }
             _selWebReady = true;
             ApplyMapping(SelectionWeb.CoreWebView2);
@@ -1227,6 +1350,22 @@ public partial class MainWindow : Window
             using var json = System.Text.Json.JsonDocument.Parse(e.WebMessageAsJson);
             if (!json.RootElement.TryGetProperty("a", out var act)) return;
             string action = act.GetString() ?? "";
+            if (action == "fuzzyready")
+            {
+                _fuzzyReady = true;
+                long nRec = json.RootElement.TryGetProperty("n", out var n) ? n.GetInt64() : -1;
+                StatusText.Text = $"[probe] fuzzy engine ready — {nRec} records";
+                ProbeLog($"fuzzyready n={nRec}");
+                if (!string.IsNullOrEmpty(SearchBox.Text)) _ = RunFuzzySearchAsync(SearchBox.Text);
+                return;
+            }
+            if (action == "fuzzyerr")
+            {
+                StatusText.Text = "[probe] fuzzy build failed: " +
+                    (json.RootElement.TryGetProperty("e", out var ev) ? ev.GetString() : "?");
+                ProbeLog("fuzzyerr " + StatusText.Text);
+                return;
+            }
             string path = json.RootElement.TryGetProperty("p", out var p) ? p.GetString() ?? "" : "";
             if (path.Length == 0 || !File.Exists(path)) return;
             if (action == "open") { OpenCard(path); SetMode(EditorMode.Edit); }

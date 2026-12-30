@@ -44,8 +44,73 @@ public static class CardGallery
         sb.Append("document.querySelectorAll('.tile').forEach(function(t){\n");
         sb.Append("t.addEventListener('dblclick',function(){post({a:'open',p:t.dataset.p});});\n");
         sb.Append("t.addEventListener('contextmenu',function(e){e.preventDefault();post({a:'ctx',p:t.dataset.p});});\n");
-        sb.Append("});\n</script></body></html>");
+        sb.Append("});\n");
+        sb.Append(SearchEngineScript());
+        sb.Append("</script></body></html>");
         return sb.ToString();
+    }
+
+    /// <summary>Runs the same fuse.js engine (vendored, v7.1.0 — the version ST
+    /// bundles) with ST's exact fuzzySearchCharacters configuration. The app pushes
+    /// per-card records in chunks via __addRecs, then __buildFuse indexes them;
+    /// __doSearch(term) returns {ready, paths} in relevance order.</summary>
+    private static string SearchEngineScript()
+    {
+        // Defensively neutralize any '</script' sequence inside the vendored bundle.
+        string fuse = LoadFuse().Replace("</script", "<\\/script");
+        return """
+
+window.__searchReady = false; window.__recs = []; window.__fuse = null;
+(function(){
+var module = { exports: {} }, exports = module.exports;
+""" + fuse + """
+var __Fuse = module.exports.Fuse || module.exports.default || module.exports;
+window.__addRecs = function(chunk){
+  try { var arr = JSON.parse(chunk); for (var i = 0; i < arr.length; i++) window.__recs.push(arr[i]); }
+  catch (err) { window.__searchErr = String(err); }
+};
+window.__buildFuse = function(){
+  try {
+    window.__fuse = new __Fuse(window.__recs, {
+      keys: [
+        { name: 'data.name', weight: 20 },
+        { name: 'data.description', weight: 3 },
+        { name: 'data.mes_example', weight: 3 },
+        { name: 'data.scenario', weight: 2 },
+        { name: 'data.personality', weight: 2 },
+        { name: 'data.first_mes', weight: 2 },
+        { name: 'data.creator_notes', weight: 2 },
+        { name: 'data.creator', weight: 1 },
+        { name: 'data.tags', weight: 1 },
+        { name: 'data.alternate_greetings', weight: 1 }
+      ],
+      includeScore: true, ignoreLocation: true, useExtendedSearch: true, threshold: 0.2
+    });
+    window.__searchReady = true;
+    post({ a: 'fuzzyready', n: window.__recs.length });
+  } catch (err) { window.__searchErr = String(err); post({ a: 'fuzzyerr', e: String(err) }); }
+};
+window.__doSearch = function(term){
+  if (!window.__fuse) return JSON.stringify({ ready: false, paths: [], total: window.__recs.length });
+  try {
+    var res = window.__fuse.search(term);
+    return JSON.stringify({ ready: true, n: res.length, total: window.__recs.length,
+      paths: res.map(function(r){ return r.item.path; }) });
+  } catch (err) { return JSON.stringify({ ready: false, paths: [], err: String(err) }); }
+};
+})();
+""";
+    }
+
+    private static string LoadFuse()
+    {
+        var asm = System.Reflection.Assembly.GetExecutingAssembly();
+        string name = Array.Find(asm.GetManifestResourceNames(),
+            n => n.EndsWith("fuse.min.js", System.StringComparison.OrdinalIgnoreCase))
+            ?? throw new InvalidOperationException("fuse.min.js resource not embedded");
+        using var stream = asm.GetManifestResourceStream(name)!;
+        using var reader = new StreamReader(stream);
+        return reader.ReadToEnd();
     }
 
     private static string Escape(string s) =>
