@@ -131,8 +131,10 @@ Built with **.NET 8 / WPF** and [AvalonEdit](https://github.com/icsharpcode/Aval
   as a *pending edit* keyed to the card's file path, one JSON file per card
   under `%APPDATA%\CharacterCardEditor\pending\` (an older single-file
   `pending.json` is migrated automatically): on close (File → Exit or the
-  window ✕), from the crash handlers, and every 10 seconds while dirty, so a
-  crash loses at most a few keystrokes. Reopening the card restores those
+  window ✕), from the crash handlers, every 10 seconds while dirty, and —
+  since every commit lands the working copy — on any shift of field, card,
+  rename, or greeting, so moving quickly between cards never races the
+  autosave. Reopening the card restores those
   edits; several cards can hold pending edits at once. The status bar then
   reads *in-app version has uncommitted edits — Revert Card to start fresh
   with the original data*, or *in-app version matches file on disk* when clean.

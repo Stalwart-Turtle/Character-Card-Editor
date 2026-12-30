@@ -127,6 +127,13 @@ public partial class MainWindow : Window
         if (path is null) return;
         try
         {
+            // Commit and persist the outgoing card first: switching cards (or
+            // fields) must not lose uncommitted edits to the 10s autosave race.
+            if (_doc is not null)
+            {
+                CommitCurrentField();
+                FlushPendingEdits();
+            }
             var doc = CardFile.Load(path);
             _doc = doc;
             _originalRoot = _savedRoot = doc.Root.DeepClone();
@@ -150,6 +157,7 @@ public partial class MainWindow : Window
                 {
                     SelectField(pf);
                     Editor.Text = paneText; // fires TextChanged -> dirty
+                    _lastLoadedText = paneText; // restored pane text is not an edit
                 }
             }
             UpdateStatus();
@@ -503,6 +511,7 @@ public partial class MainWindow : Window
             }
             NameLabel.Text = _doc.DisplayName;
             UpdateStatus();
+            FlushPendingEdits(); // persist on every field/card shift, not just the autosave tick
             return true;
         }
         catch (Exception ex)
@@ -2258,6 +2267,7 @@ public partial class MainWindow : Window
                 Editor.Text = FieldModel.ValueText(_doc, _currentField);
                 _suppressDirty = false;
             }
+            FlushPendingEdits();
         };
         dlg.ShowDialog();
     }
