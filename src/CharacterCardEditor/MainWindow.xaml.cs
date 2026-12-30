@@ -164,6 +164,7 @@ public partial class MainWindow : Window
             AppSettings.AddRecent(path);
             RebuildRecentMenu();
             MaybeOfferStLocation();
+            RefreshSelectionGalleryIfVisible(); // live dirty source changed; borders/filter stay accurate
         }
         catch (Exception ex)
         {
@@ -553,6 +554,7 @@ public partial class MainWindow : Window
         LoadFieldIntoEditor(f, undoable: true); // Ctrl+Z restores the discarded edit
         UpdateStatus();
         StatusText.Text = $"Reverted '{f.Label}' to its value at load.";
+        RefreshSelectionGalleryIfVisible(); // a pane-only dirty card must leave the filter view immediately
     }
 
     /// <summary>Revert Card: fresh start — whole card back to its load-time state and the
@@ -579,6 +581,7 @@ public partial class MainWindow : Window
         SelectField(null);
         UpdateStatus();
         StatusText.Text = $"Card reverted to its loaded state; edit history cleared — {StateLine()}";
+        RefreshSelectionGalleryIfVisible(); // card no longer pending — drop it from the filter view now
     }
 
     /// <summary>Re-render the Selection-mode gallery in place after the pending
@@ -951,6 +954,7 @@ public partial class MainWindow : Window
     private readonly System.Windows.Threading.DispatcherTimer _searchDebounce =
         new() { Interval = TimeSpan.FromMilliseconds(250) };
     private int _selPage = 1;
+    private bool _selPendingOnly; // 'Pending Changes Cards' filter is active
     private int _selPerPage = 50;
     private bool _selWebReady;
     private bool _selWebBroken;
@@ -1014,6 +1018,9 @@ public partial class MainWindow : Window
     private async Task RenderSelectionPageAsync()
     {
         if (_selDir is null) return;
+        // Every render re-derives _visible from the source state (store + live
+        // dirty) so a save/revert/discard can never leave a stale tile on screen.
+        RecomputeVisible();
         if (_selCards.Count == 0)
         {
             SelectionNote.Text = "No Character Cards found";
@@ -1025,7 +1032,7 @@ public partial class MainWindow : Window
         }
         if (_visible.Count == 0)
         {
-            SelectionNote.Text = "No cards match the search.";
+            SelectionNote.Text = _selPendingOnly ? "No Character Cards found" : "No cards match the search.";
             SelectionNote.Visibility = Visibility.Visible;
             SelectionList.Visibility = Visibility.Collapsed;
             SelectionWeb.Visibility = Visibility.Collapsed;
@@ -1060,11 +1067,10 @@ public partial class MainWindow : Window
         SelectionList.Visibility = Visibility.Collapsed;
         SelectionWeb.Visibility = Visibility.Visible;
         // Cards with uncommitted pending edits get a yellow border in the gallery.
-        var pending = new HashSet<string>(_selCards.Where(c => PendingEdits.Has(c.Path)).Select(c => c.Path),
+        // IsPendingPath covers both the store and the open card's live in-memory
+        // dirty state, so borders never lag a save/discard/typing event.
+        var pending = new HashSet<string>(_selCards.Where(c => IsPendingPath(c.Path)).Select(c => c.Path),
                                           StringComparer.OrdinalIgnoreCase);
-        // The open card's uncommitted edits live in memory until the next store
-        // flush — the border must reflect them immediately, not wait for a write.
-        if (_doc?.SourcePath is string openPath && _dirty) pending.Add(openPath);
         SelectionWeb.NavigateToString(CardGallery.BuildPage(slice, pending));
         // Record injection rides the NavigationCompleted hook (every navigation
         // recreates the page, so the engine must be re-fed after each one).
@@ -1242,10 +1248,34 @@ public partial class MainWindow : Window
 
     private void RecomputeVisible()
     {
+        IEnumerable<CardScanner.CardEntry> source = _selCards;
+        if (_selPendingOnly) source = source.Where(c => IsPendingPath(c.Path));
         _visible = string.IsNullOrEmpty(SearchBox.Text)
-            ? ApplySort(_selCards, AppSettings.SelSort)
-            : ApplySearchRank(_selCards, SearchBox.Text);
+            ? ApplySort(source.ToList(), AppSettings.SelSort)
+            : ApplySearchRank(source.ToList(), SearchBox.Text);
         UpdateSearchStats();
+    }
+
+    /// <summary>True when a card path carries uncommitted pending edits — either a
+    /// stored working copy or the open card's live in-memory dirty state. Single
+    /// predicate behind both the yellow borders and the 'Pending Changes Cards'
+    /// filter, so the two can never disagree.</summary>
+    private bool IsPendingPath(string path) =>
+        PendingEdits.Has(path) ||
+        (_doc?.SourcePath is string open && _dirty &&
+         string.Equals(open, path, StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>Toggles the pending-only gallery filter. Event-driven: the view is
+    /// recomputed and re-rendered synchronously here, and every later save/revert/
+    /// discard re-renders again via RefreshSelectionGalleryIfVisible.</summary>
+    private void PendingOnly_Click(object sender, RoutedEventArgs e)
+    {
+        _selPendingOnly = !_selPendingOnly;
+        if (_selPendingOnly) PendingOnlyBtn.Background = System.Windows.Media.Brushes.DarkSlateBlue;
+        else PendingOnlyBtn.ClearValue(BackgroundProperty);
+        _selPage = 1;
+        RecomputeVisible();
+        _ = RenderSelectionPageAsync();
     }
 
     /// <summary>Bottom-bar readout shown only while a search is active:

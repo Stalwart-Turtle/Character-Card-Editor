@@ -291,15 +291,22 @@
                                 <ComboBoxItem>Oldest</ComboBoxItem>
                             </ComboBox>
                         </StackPanel>
-                        <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Center"
+                        <StackPanel Grid.Column="1" Orientation="Vertical" HorizontalAlignment="Center"
                                     VerticalAlignment="Center">
-                            <TextBlock Text="Search:" VerticalAlignment="Center" Margin="0,0,6,0"
-                                       Foreground="#FFC9CCD1"/>
-                            <TextBox x:Name="SearchBox" Width="320" VerticalContentAlignment="Center"
-                                     TextChanged="SearchChanged"
-                                     ToolTip="Filter cards SillyTavern-style: case- and accent-insensitive match on the card name"/>
-                            <Button Style="{StaticResource FieldButton}" Content="Clear Search"
-                                    Click="ClearSearch_Click" Margin="6,0,0,0" Padding="10,3"/>
+                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+                                <TextBlock Text="Search:" VerticalAlignment="Center" Margin="0,0,6,0"
+                                           Foreground="#FFC9CCD1"/>
+                                <TextBox x:Name="SearchBox" Width="320" VerticalContentAlignment="Center"
+                                         TextChanged="SearchChanged"
+                                         ToolTip="Filter cards SillyTavern-style: case- and accent-insensitive match on the card name"/>
+                                <Button Style="{StaticResource FieldButton}" Content="Clear Search"
+                                        Click="ClearSearch_Click" Margin="6,0,0,0" Padding="10,3"/>
+                            </StackPanel>
+                            <Button x:Name="PendingOnlyBtn" Style="{StaticResource FieldButton}"
+                                    Content="Pending Changes Cards"
+                                    Click="PendingOnly_Click" HorizontalAlignment="Center"
+                                    Margin="0,6,0,0" Padding="10,3"
+                                    ToolTip="Show only cards with uncommitted pending edits — click again to show all cards"/>
                         </StackPanel>
                         <StackPanel Grid.Column="2" Orientation="Vertical" HorizontalAlignment="Right">
                             <Button Style="{StaticResource FieldButton}" Content="Set Card Directory"
