@@ -1858,11 +1858,16 @@ public partial class MainWindow : Window
         if (inPlace)
         {
             RewriteAll(_doc);
-            if (_currentField is not null) LoadFieldIntoEditor(_currentField); // refresh the pane
             try
             {
                 // "In place" means on disk, right now — not just in the working copy.
+                // Sync spec-mandated fields into the working copy first so the pane
+                // refresh below shows exactly what was written (otherwise the pane
+                // would hold a stale snapshot that a later field commit — notably a
+                // Raw JSON commit, which replaces the root — could write back).
+                CardFile.EnsureV3Mandatory(_doc);
                 WriteDoc(_doc, _doc.SourcePath);
+                if (_currentField is not null) LoadFieldIntoEditor(_currentField); // refresh the pane
                 _savedRoot = _doc.Root.DeepClone();
                 PendingEdits.Remove(_doc.SourcePath); // committed — no pending copy needed
                 UpdateStatus();
