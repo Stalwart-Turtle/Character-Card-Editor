@@ -65,7 +65,13 @@ Built with **.NET 8 / WPF** and [AvalonEdit](https://github.com/icsharpcode/Aval
   The bottom bar holds a per-page dropdown (50/100/150/200) and a
   ▲ Page X / Y ▼ navigator. Double-click a card to open it in Edit mode;
   right-click offers *Edit* or *Extract Media* (opens the card and switches
-  straight to Extraction mode).
+  straight to Extraction mode). The top bar carries a **Sort** dropdown
+  (A-Z, Z-A, Newest, Oldest — by card name or file date, the last choice is
+  remembered) and a **Search** box that filters the folder exactly like
+  SillyTavern's character search: case- and accent-insensitive substring
+  match on the card name, with the most relevant cards (prefix matches
+  first) ranked on top. Sorting is suspended while a search is active and
+  returns when the box is emptied or *Clear Search* is pressed.
 - **Rendered previews** (read-only) in the info bar toggle:
   - *First Message / Alternate Greetings / Group-Only Greetings* get an
     **Edit / Display** toggle. Display renders the message the way

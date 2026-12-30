@@ -1,5 +1,6 @@
 using System.IO;
 using System.Net.Http;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Windows;
@@ -52,6 +53,7 @@ public partial class MainWindow : Window
         var autosave = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(10) };
         autosave.Tick += (_, _) => { if (_dirty) FlushPendingEdits(); };
         autosave.Start();
+        _searchDebounce.Tick += (_, _) => { _searchDebounce.Stop(); ApplySearch(); };
 
         // Open a card passed on the command line; otherwise launch straight into
         // Selection mode so the user can pick a card from the gallery.
@@ -809,7 +811,10 @@ public partial class MainWindow : Window
 
     private string? _selDir;
     private string? _selScannedDir;
-    private List<string> _selFiles = new();
+    private List<CardScanner.CardEntry> _selCards = new();
+    private List<CardScanner.CardEntry> _visible = new();
+    private readonly System.Windows.Threading.DispatcherTimer _searchDebounce =
+        new() { Interval = TimeSpan.FromMilliseconds(250) };
     private int _selPage = 1;
     private int _selPerPage = 50;
     private bool _selWebReady;
@@ -822,6 +827,8 @@ public partial class MainWindow : Window
     {
         if (_selDir is null && AppSettings.LastSelectionDir is { } remembered && Directory.Exists(remembered))
             _selDir = remembered;
+        SortCombo.SelectedIndex = AppSettings.SelSort switch
+            { "Z-A" => 1, "Newest" => 2, "Oldest" => 3, _ => 0 };
         UpdateSelDirText();
 
         if (_selDir is null)
@@ -844,10 +851,10 @@ public partial class MainWindow : Window
         SelectionNote.Visibility = Visibility.Visible;
         SelectionList.Visibility = Visibility.Collapsed;
         SelectionWeb.Visibility = Visibility.Collapsed;
-        List<string> files;
+        List<CardScanner.CardEntry> cards;
         try
         {
-            files = await Task.Run(() => CardScanner.Scan(dir));
+            cards = await Task.Run(() => CardScanner.Scan(dir));
         }
         catch (Exception ex)
         {
@@ -855,16 +862,17 @@ public partial class MainWindow : Window
             SelectionNote.Visibility = Visibility.Visible;
             return;
         }
-        _selFiles = files;
+        _selCards = cards;
         _selScannedDir = dir;
         _selPage = 1;
+        RecomputeVisible();
         await RenderSelectionPageAsync();
     }
 
     private async Task RenderSelectionPageAsync()
     {
         if (_selDir is null) return;
-        if (_selFiles.Count == 0)
+        if (_selCards.Count == 0)
         {
             SelectionNote.Text = "No Character Cards found";
             SelectionNote.Visibility = Visibility.Visible;
@@ -873,9 +881,19 @@ public partial class MainWindow : Window
             PageNavText.Text = "Page 1 / 1";
             return;
         }
-        int totalPages = Math.Max(1, (int)Math.Ceiling(_selFiles.Count / (double)_selPerPage));
+        if (_visible.Count == 0)
+        {
+            SelectionNote.Text = "No cards match the search.";
+            SelectionNote.Visibility = Visibility.Visible;
+            SelectionList.Visibility = Visibility.Collapsed;
+            SelectionWeb.Visibility = Visibility.Collapsed;
+            PageNavText.Text = "Page 1 / 1";
+            return;
+        }
+        int totalPages = Math.Max(1, (int)Math.Ceiling(_visible.Count / (double)_selPerPage));
         _selPage = Math.Clamp(_selPage, 1, totalPages);
-        var slice = _selFiles.Skip((_selPage - 1) * _selPerPage).Take(_selPerPage).ToList();
+        var slice = _visible.Skip((_selPage - 1) * _selPerPage).Take(_selPerPage)
+                            .Select(c => c.Path).ToList();
         PageNavText.Text = $"Page {_selPage} / {totalPages}";
         UpdateSelDirText();
 
@@ -909,7 +927,7 @@ public partial class MainWindow : Window
             ? "ST Working Directory"
             : _selDir is null
                 ? "No card directory set."
-                : $"{_selDir} — {_selFiles.Count} card(s)";
+                : $"{_selDir} — {_selCards.Count} card(s)";
         SelDirText.Foreground = stWorking
             ? Brushes.Yellow
             : new SolidColorBrush(Color.FromRgb(0xBB, 0xBB, 0xBB));
@@ -933,6 +951,96 @@ public partial class MainWindow : Window
         }
         catch { return false; }
     }
+
+    // ---- Selection mode: sort + search ----
+
+    /// <summary>Folds a string the way SillyTavern's search does: NFD-normalize,
+    /// strip combining diacritics (U+0300–U+036F), lowercase.</summary>
+    private static string SearchFold(string s)
+    {
+        var sb = new StringBuilder(s.Length);
+        foreach (var ch in s.Normalize(NormalizationForm.FormD))
+            if (ch < '\u0300' || ch > '\u036F') sb.Append(ch);
+        return sb.ToString().ToLowerInvariant();
+    }
+
+    /// <summary>0 = name starts with the term, 1 = a word starts with it,
+    /// 2 = plain substring. Lower sorts first.</summary>
+    private static int SearchScore(string foldedName, string foldedTerm)
+    {
+        if (foldedName.StartsWith(foldedTerm, StringComparison.Ordinal)) return 0;
+        foreach (var token in foldedName.Split(' ', StringSplitOptions.RemoveEmptyEntries))
+            if (token.StartsWith(foldedTerm, StringComparison.Ordinal)) return 1;
+        return 2;
+    }
+
+    /// <summary>ST-style filter: case- and accent-insensitive substring match on the
+    /// card name, most relevant first.</summary>
+    private static List<CardScanner.CardEntry> ApplySearchRank(List<CardScanner.CardEntry> all, string term)
+    {
+        string foldedTerm = SearchFold(term);
+        return all
+            .Select(e => (e, Folded: SearchFold(e.Name)))
+            .Where(x => x.Folded.Contains(foldedTerm, StringComparison.Ordinal))
+            .OrderBy(x => SearchScore(x.Folded, foldedTerm))
+            .ThenBy(x => x.Folded, StringComparer.Ordinal)
+            .Select(x => x.e)
+            .ToList();
+    }
+
+    private static List<CardScanner.CardEntry> ApplySort(List<CardScanner.CardEntry> all, string method)
+    {
+        return method switch
+        {
+            "Z-A"    => all.OrderByDescending(e => SearchFold(e.Name), StringComparer.Ordinal).ToList(),
+            "Newest" => all.OrderByDescending(e => e.LastWrite)
+                           .ThenBy(e => SearchFold(e.Name), StringComparer.Ordinal).ToList(),
+            "Oldest" => all.OrderBy(e => e.LastWrite)
+                           .ThenBy(e => SearchFold(e.Name), StringComparer.Ordinal).ToList(),
+            _        => all.OrderBy(e => SearchFold(e.Name), StringComparer.Ordinal).ToList(),
+        };
+    }
+
+    private void RecomputeVisible()
+    {
+        _visible = string.IsNullOrEmpty(SearchBox.Text)
+            ? ApplySort(_selCards, AppSettings.SelSort)
+            : ApplySearchRank(_selCards, SearchBox.Text);
+    }
+
+    private void SortChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_mode != EditorMode.Selection) return;
+        if (SortCombo.SelectedItem is not ComboBoxItem item) return;
+        AppSettings.SetSelSort(item.Content?.ToString() ?? "A-Z");
+        if (_selCards.Count > 0)
+        {
+            RecomputeVisible();
+            _selPage = 1;
+            _ = RenderSelectionPageAsync();
+        }
+    }
+
+    private void SearchChanged(object sender, TextChangedEventArgs e)
+    {
+        if (_mode != EditorMode.Selection) return;
+        _searchDebounce.Stop();
+        _searchDebounce.Start();
+    }
+
+    private void ApplySearch()
+    {
+        // Sorting is suspended while a search is active; the list is relevance-ordered.
+        SortCombo.IsEnabled = string.IsNullOrEmpty(SearchBox.Text);
+        if (_selCards.Count > 0)
+        {
+            RecomputeVisible();
+            _selPage = 1;
+            _ = RenderSelectionPageAsync();
+        }
+    }
+
+    private void ClearSearch_Click(object sender, RoutedEventArgs e) => SearchBox.Clear();
 
     private void SelPageUp_Click(object sender, RoutedEventArgs e)
     { if (_mode != EditorMode.Selection) return; _selPage++; _ = RenderSelectionPageAsync(); }

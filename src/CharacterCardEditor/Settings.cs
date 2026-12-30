@@ -19,6 +19,10 @@ public static class AppSettings
     public static string? StUser { get; private set; }
     /// <summary>Last directory browsed in Selection mode.</summary>
     public static string? LastSelectionDir { get; private set; }
+    /// <summary>Sort method remembered for Selection mode (A-Z, Z-A, Newest, Oldest).</summary>
+    public static string SelSort { get; private set; } = "A-Z";
+
+    private static readonly string[] SortMethods = { "A-Z", "Z-A", "Newest", "Oldest" };
 
     private static string SettingsPath =>
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
@@ -38,6 +42,8 @@ public static class AppSettings
                 .Where(s => s.Length > 0).Take(5).ToList() ?? new List<string>();
             StUser = node?["stUser"]?.GetValue<string>();
             LastSelectionDir = node?["lastSelectionDir"]?.GetValue<string>();
+            string? sort = node?["selSort"]?.GetValue<string>();
+            SelSort = sort is not null && SortMethods.Contains(sort) ? sort : "A-Z";
         }
         catch
         {
@@ -68,7 +74,8 @@ public static class AppSettings
     {
         Directory.CreateDirectory(Path.GetDirectoryName(SettingsPath)!);
         var json = JsonSerializer.Serialize(
-            new { stLocation = StLocation, recentFiles = RecentFiles, stUser = StUser, lastSelectionDir = LastSelectionDir });
+            new { stLocation = StLocation, recentFiles = RecentFiles, stUser = StUser,
+                  lastSelectionDir = LastSelectionDir, selSort = SelSort });
         File.WriteAllText(SettingsPath, json, new UTF8Encoding(false));
     }
 
@@ -94,6 +101,13 @@ public static class AppSettings
     public static void SetLastSelectionDir(string? dir)
     {
         LastSelectionDir = dir;
+        Save();
+    }
+
+    public static void SetSelSort(string method)
+    {
+        if (!SortMethods.Contains(method)) return;
+        SelSort = method;
         Save();
     }
 

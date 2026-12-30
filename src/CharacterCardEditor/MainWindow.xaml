@@ -265,9 +265,33 @@
                 <!-- Top bar: major settings (directory buttons on the right) -->
                 <Border DockPanel.Dock="Top" Background="#FF2B2D31" BorderBrush="#FF3C3F44"
                         BorderThickness="1" CornerRadius="4" Padding="8,6" Margin="0,0,0,4">
-                    <DockPanel>
-                        <StackPanel DockPanel.Dock="Right" Orientation="Vertical"
-                                    HorizontalAlignment="Right">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                            <TextBlock Text="Sort:" VerticalAlignment="Center" Margin="0,0,6,0"
+                                       Foreground="#FFC9CCD1"/>
+                            <ComboBox x:Name="SortCombo" Width="90" SelectionChanged="SortChanged">
+                                <ComboBoxItem IsSelected="True">A-Z</ComboBoxItem>
+                                <ComboBoxItem>Z-A</ComboBoxItem>
+                                <ComboBoxItem>Newest</ComboBoxItem>
+                                <ComboBoxItem>Oldest</ComboBoxItem>
+                            </ComboBox>
+                        </StackPanel>
+                        <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Center"
+                                    VerticalAlignment="Center">
+                            <TextBlock Text="Search:" VerticalAlignment="Center" Margin="0,0,6,0"
+                                       Foreground="#FFC9CCD1"/>
+                            <TextBox x:Name="SearchBox" Width="320" VerticalContentAlignment="Center"
+                                     TextChanged="SearchChanged"
+                                     ToolTip="Filter cards SillyTavern-style: case- and accent-insensitive match on the card name"/>
+                            <Button Style="{StaticResource FieldButton}" Content="Clear Search"
+                                    Click="ClearSearch_Click" Margin="6,0,0,0" Padding="10,3"/>
+                        </StackPanel>
+                        <StackPanel Grid.Column="2" Orientation="Vertical" HorizontalAlignment="Right">
                             <Button Style="{StaticResource FieldButton}" Content="Set Card Directory"
                                     Click="SetCardDir_Click" HorizontalAlignment="Stretch" Padding="12,3"
                                     ToolTip="Browse to a folder of character cards"/>
@@ -275,7 +299,7 @@
                                     Click="StWorkingDir_Click" Margin="0,6,0,0" Padding="12,3"
                                     ToolTip="Use the working card cache of a SillyTavern user (data\user\characters)"/>
                         </StackPanel>
-                    </DockPanel>
+                    </Grid>
                 </Border>
 
                 <!-- Gallery -->
