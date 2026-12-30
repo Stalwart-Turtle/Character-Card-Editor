@@ -1084,14 +1084,18 @@ public partial class MainWindow : Window
 
     private static List<CardScanner.CardEntry> ApplySort(List<CardScanner.CardEntry> all, string method)
     {
+        if (method == "Newest" || method == "Oldest")
+        {
+            var byAdded = all.OrderByDescending(e => e.AddedUtc)
+                             .ThenBy(e => SearchFold(e.Name), StringComparer.Ordinal)
+                             .ToList();
+            if (method == "Oldest") byAdded.Reverse(); // Oldest is exactly Newest inverted
+            return byAdded;
+        }
         return method switch
         {
-            "Z-A"    => all.OrderByDescending(e => SearchFold(e.Name), StringComparer.Ordinal).ToList(),
-            "Newest" => all.OrderByDescending(e => e.LastWrite)
-                           .ThenBy(e => SearchFold(e.Name), StringComparer.Ordinal).ToList(),
-            "Oldest" => all.OrderBy(e => e.LastWrite)
-                           .ThenBy(e => SearchFold(e.Name), StringComparer.Ordinal).ToList(),
-            _        => all.OrderBy(e => SearchFold(e.Name), StringComparer.Ordinal).ToList(),
+            "Z-A" => all.OrderByDescending(e => SearchFold(e.Name), StringComparer.Ordinal).ToList(),
+            _     => all.OrderBy(e => SearchFold(e.Name), StringComparer.Ordinal).ToList(),
         };
     }
 

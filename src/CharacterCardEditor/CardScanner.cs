@@ -19,7 +19,7 @@ namespace CharacterCardEditor;
 public static class CardScanner
 {
     /// <summary>One discovered card file.</summary>
-    public sealed record CardEntry(string Path, string Name, DateTime LastWrite, string SearchJson);
+    public sealed record CardEntry(string Path, string Name, DateTime AddedUtc, string SearchJson);
 
     /// <summary>The text fields ST's fuzzySearchCharacters scores (power-user.js).</summary>
     private static readonly string[] TextFieldKeys =
@@ -31,16 +31,21 @@ public static class CardScanner
         foreach (var file in Directory.EnumerateFiles(dir))
         {
             string? name = null, record = null;
+            DateTime? created = null;
             bool card = Path.GetExtension(file).ToLowerInvariant() switch
             {
-                ".png"   => PngScan(file, out name, out record),
-                ".charx" => CharxScan(file, out name, out record),
-                ".json"  => JsonScan(file, out name, out record),
+                ".png"   => PngScan(file, out name, out record, out created),
+                ".charx" => CharxScan(file, out name, out record, out created),
+                ".json"  => JsonScan(file, out name, out record, out created),
                 _        => false,
             };
             if (!card) continue;
             string stem = Path.GetFileNameWithoutExtension(file);
-            result.Add(new CardEntry(file, name ?? stem, File.GetLastWriteTime(file),
+            // Same rule SillyTavern uses (src/endpoints/characters.js processCharacter):
+            // the card's create_date if present, else the file's creation time —
+            // NOT the modification time, which edits and re-saves would distort.
+            result.Add(new CardEntry(file, name ?? stem,
+                created ?? File.GetCreationTimeUtc(file),
                 record ?? BuildRecordJson(file, name ?? stem, "")));
         }
         result.Sort((a, b) => string.Compare(Path.GetFileName(a.Path), Path.GetFileName(b.Path),
@@ -48,9 +53,9 @@ public static class CardScanner
         return result;
     }
 
-    private static bool PngScan(string path, out string? name, out string? record)
+    private static bool PngScan(string path, out string? name, out string? record, out DateTime? created)
     {
-        name = null; record = null;
+        name = null; record = null; created = null;
         try
         {
             using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
@@ -86,6 +91,7 @@ public static class CardScanner
                                 {
                                     name = NameFromCardJson(json);
                                     record = BuildRecordJson(path, name, json);
+                                    created = ParseCreateDate(json);
                                 }
                             }
                         }
@@ -120,9 +126,9 @@ public static class CardScanner
         return (keyword, n, kwEnd);
     }
 
-    private static bool CharxScan(string path, out string? name, out string? record)
+    private static bool CharxScan(string path, out string? name, out string? record, out DateTime? created)
     {
-        name = null; record = null;
+        name = null; record = null; created = null;
         try
         {
             using var zip = ZipFile.OpenRead(path);
@@ -133,6 +139,7 @@ public static class CardScanner
             string json = reader.ReadToEnd();
             name = NameFromCardJson(json);
             record = BuildRecordJson(path, name, json);
+            created = ParseCreateDate(json);
             return true;
         }
         catch
@@ -141,9 +148,9 @@ public static class CardScanner
         }
     }
 
-    private static bool JsonScan(string path, out string? name, out string? record)
+    private static bool JsonScan(string path, out string? name, out string? record, out DateTime? created)
     {
-        name = null; record = null;
+        name = null; record = null; created = null;
         try
         {
             using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
@@ -157,6 +164,7 @@ public static class CardScanner
             string json = File.ReadAllText(path);
             name = NameFromCardJson(json);
             record = BuildRecordJson(path, name, json);
+            created = ParseCreateDate(json);
             return true;
         }
         catch
@@ -183,6 +191,25 @@ public static class CardScanner
         {
             return null;
         }
+    }
+
+    /// <summary>SillyTavern's per-card create_date (stamped at import), read from the
+    /// card root or data{}; null when absent so the caller falls back to ctime.</summary>
+    private static DateTime? ParseCreateDate(string cardJson)
+    {
+        try
+        {
+            if (JsonNode.Parse(cardJson) is not JsonObject root) return null;
+            var node = root["create_date"] ?? (root["data"] as JsonObject)?["create_date"];
+            if (node is JsonValue jv && jv.TryGetValue<string>(out var s) &&
+                DateTime.TryParse(s, System.Globalization.CultureInfo.InvariantCulture,
+                    System.Globalization.DateTimeStyles.RoundtripKind, out var dt))
+            {
+                return dt.Kind == DateTimeKind.Utc ? dt : dt.ToUniversalTime();
+            }
+        }
+        catch { /* fall back to ctime */ }
+        return null;
     }
 
     /// <summary>data.name, falling back to the legacy top-level name.</summary>

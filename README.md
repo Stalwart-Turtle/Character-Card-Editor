@@ -66,8 +66,10 @@ Built with **.NET 8 / WPF** and [AvalonEdit](https://github.com/icsharpcode/Aval
   ▲ Page X / Y ▼ navigator. Double-click a card to open it in Edit mode;
   right-click offers *Edit* or *Extract Media* (opens the card and switches
   straight to Extraction mode). The top bar carries a **Sort** dropdown
-  (A-Z, Z-A, Newest, Oldest — by card name or file date, the last choice is
-  remembered) and a **Search** box that filters the folder the way
+  (A-Z, Z-A, Newest, Oldest — by card name or by import date, using the
+  same rule SillyTavern sorts on: the card's `create_date` when present,
+  otherwise the file's creation time; Oldest is exactly Newest inverted,
+  the last choice is remembered) and a **Search** box that filters the folder the way
   SillyTavern's character search does with fuzzy search enabled: the same
   Fuse.js engine (vendored, Apache-2.0) with SillyTavern's exact
   configuration, scoring each card's name, description, example dialogue,
