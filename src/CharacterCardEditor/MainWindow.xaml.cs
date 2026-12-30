@@ -697,6 +697,9 @@ public partial class MainWindow : Window
         SelNavLeft.Visibility = sel ? Visibility.Visible : Visibility.Collapsed;
         SelPageNav.Visibility = sel ? Visibility.Visible : Visibility.Collapsed;
         SelDirText.Visibility = sel ? Visibility.Visible : Visibility.Collapsed;
+        // Selection mode navigates by double-click/right-click; the generic
+        // status line is not meaningful there.
+        StatusText.Visibility = sel ? Visibility.Collapsed : Visibility.Visible;
         FieldButtonsArea.Visibility = extraction ? Visibility.Collapsed : Visibility.Visible;
         ExtractionButtons.Visibility = extraction ? Visibility.Visible : Visibility.Collapsed;
         EditPane.Visibility = extraction ? Visibility.Collapsed : Visibility.Visible;
