@@ -17,7 +17,10 @@ Built with **.NET 8 / WPF** and [AvalonEdit](https://github.com/icsharpcode/Aval
   Add Greeting / Delete this Greeting buttons — deletes renumber the list
   automatically — and a Reorder Greetings view: drag rows into a new order,
   Reset Order restores the order the view opened with, and nothing touches the
-  card until Save New Order; the saved reorder is a single Ctrl+Z/Ctrl+Y),
+  card until Save New Order; the saved reorder is a single Ctrl+Z/Ctrl+Y. Rows
+  carry their original slot number so you can see where greeting #7 landed, a
+  thin separator marks every 10th position, and the hover tooltip is capped to
+  a small box with just enough text to remind you of the content),
   Group-Only Greetings, Example Dialogue, Creator Notes,
   System Prompt,
   Post-History Instructions, Tags, Creator, Character Version, Source,

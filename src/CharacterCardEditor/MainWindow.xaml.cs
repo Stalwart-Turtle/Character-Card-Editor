@@ -858,6 +858,7 @@ public partial class MainWindow : Window
     private bool _reorderMode;
     private System.Text.Json.Nodes.JsonNode? _reorderOriginal; // order when the mode opened
     private List<string> _reorderItems = new();
+    private List<int> _orderOrig = new(); // 1-based slot each row came from, travels with the row
     private Point _orderDragStart;
     private bool _orderDragArmed;
     private bool _orderDragging;
@@ -878,6 +879,7 @@ public partial class MainWindow : Window
         var arr = GetGreetingArray(_currentField);
         _reorderOriginal = arr.DeepClone();
         _reorderItems = arr.Select(n => CardDocument.Text(n)).ToList();
+        _orderOrig = Enumerable.Range(1, _reorderItems.Count).ToList();
         _reorderMode = true;
         GreetingNav.Visibility = Visibility.Collapsed;
         ReorderNav.Visibility = Visibility.Visible;
@@ -898,18 +900,22 @@ public partial class MainWindow : Window
         ReorderBtn.ClearValue(ForegroundProperty);
     }
 
-    /// <summary>Rebuilds the drag list: position badge, one-line preview, char count.</summary>
+    /// <summary>Rebuilds the drag list: position badge (where this greeting will land),
+    /// its original slot number (which greeting it is), a one-line preview, char count.
+    /// A thin visual-only separator is placed after every 10th position.</summary>
     private void BuildOrderList()
     {
         OrderList.Items.Clear();
         var badgeFg = new SolidColorBrush(Color.FromRgb(0x38, 0xC6, 0xE6));
         var textFg = new SolidColorBrush(Color.FromRgb(0xDD, 0xDD, 0xDD));
         var dimFg = new SolidColorBrush(Color.FromRgb(0x80, 0x80, 0x80));
+        var sepBrush = new SolidColorBrush(Color.FromRgb(0x3C, 0x3F, 0x44));
         for (int i = 0; i < _reorderItems.Count; i++)
         {
             var s = _reorderItems[i];
             var row = new Grid();
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(34) });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(28) });
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             var badge = new TextBlock
@@ -919,7 +925,14 @@ public partial class MainWindow : Window
                 FontWeight = FontWeights.SemiBold,
                 TextAlignment = TextAlignment.Right,
                 VerticalAlignment = VerticalAlignment.Center,
-                Margin = new Thickness(0, 0, 10, 0),
+                Margin = new Thickness(0, 0, 8, 0),
+            };
+            var orig = new TextBlock
+            {
+                Text = _orderOrig[i].ToString(),
+                Foreground = dimFg,
+                VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(0, 0, 8, 0),
             };
             var snip = new TextBlock
             {
@@ -927,8 +940,17 @@ public partial class MainWindow : Window
                 Foreground = s.Length == 0 ? dimFg : textFg,
                 TextTrimming = TextTrimming.CharacterEllipsis,
                 VerticalAlignment = VerticalAlignment.Center,
-                ToolTip = s,
             };
+            // Capped tooltip: ~a quarter of the default window (320x200), only as much
+            // text as fits — a reminder of the content, not the whole message.
+            var tip = new TextBlock
+            {
+                Text = TruncateForTip(s),
+                TextWrapping = TextWrapping.Wrap,
+                MaxWidth = 320,
+                MaxHeight = 200,
+            };
+            snip.ToolTip = tip;
             var cnt = new TextBlock
             {
                 Text = s.Length + " ch",
@@ -937,19 +959,41 @@ public partial class MainWindow : Window
                 Margin = new Thickness(10, 0, 4, 0),
             };
             Grid.SetColumn(badge, 0);
-            Grid.SetColumn(snip, 1);
-            Grid.SetColumn(cnt, 2);
+            Grid.SetColumn(orig, 1);
+            Grid.SetColumn(snip, 2);
+            Grid.SetColumn(cnt, 3);
             row.Children.Add(badge);
+            row.Children.Add(orig);
             row.Children.Add(snip);
             row.Children.Add(cnt);
             OrderList.Items.Add(new ListBoxItem
             {
                 Content = row,
+                Tag = i,
                 Padding = new Thickness(8, 5, 8, 5),
                 Background = Brushes.Transparent,
                 BorderThickness = new Thickness(0),
             });
+            // Visual group marker every 10 positions; rows drag freely above/below it.
+            if ((i + 1) % 10 == 0 && (i + 1) < _reorderItems.Count)
+            {
+                OrderList.Items.Add(new Border
+                {
+                    Height = 1,
+                    Background = sepBrush,
+                    Margin = new Thickness(8, 6, 8, 6),
+                    IsHitTestVisible = false,
+                });
+            }
         }
+    }
+
+    /// <summary>Tooltip text: collapse whitespace, cap length so the box stays small.</summary>
+    private static string TruncateForTip(string s)
+    {
+        if (s.Length == 0) return "(empty greeting)";
+        var t = CollapseWhitespace(s);
+        return t.Length > 380 ? t.Substring(0, 380) + "…" : t;
     }
 
     private static string CollapseWhitespace(string s)
@@ -959,12 +1003,13 @@ public partial class MainWindow : Window
         return t.Length > 110 ? t.Substring(0, 110) + "…" : t;
     }
 
-    /// <summary>Index of the row under a point in list coordinates, or -1.</summary>
+    /// <summary>Index (into _reorderItems) of the row under a point, or -1. Separator
+    /// markers are not hit-testable and resolve to -1, so drops over them are ignored.</summary>
     private int OrderListIndexAt(Point p)
     {
         var dep = OrderList.InputHitTest(p) as DependencyObject;
         while (dep is not null and not ListBoxItem) dep = VisualTreeHelper.GetParent(dep);
-        return dep is ListBoxItem item ? OrderList.Items.IndexOf(item) : -1;
+        return dep is ListBoxItem item && item.Tag is int i ? i : -1;
     }
 
     private void OrderList_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
@@ -998,8 +1043,11 @@ public partial class MainWindow : Window
         int idx = OrderListIndexAt(pos);
         if (idx < 0 || idx == _orderDragCurrent || idx >= _reorderItems.Count) return;
         var s = _reorderItems[_orderDragCurrent];
+        var o = _orderOrig[_orderDragCurrent];
         _reorderItems.RemoveAt(_orderDragCurrent);
         _reorderItems.Insert(idx, s);
+        _orderOrig.RemoveAt(_orderDragCurrent);
+        _orderOrig.Insert(idx, o); // the slot number travels with the row
         _orderDragCurrent = idx;
         BuildOrderList(); // badges renumber live; capture lives on the List, survives rebuild
         e.Handled = true;
@@ -1022,6 +1070,7 @@ public partial class MainWindow : Window
         if (_reorderOriginal is null) return;
         _reorderItems = (_reorderOriginal as JsonArray ?? new JsonArray())
             .Select(n => CardDocument.Text(n)).ToList();
+        _orderOrig = Enumerable.Range(1, _reorderItems.Count).ToList();
         BuildOrderList();
     }
 
