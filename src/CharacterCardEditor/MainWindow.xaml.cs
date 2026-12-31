@@ -99,6 +99,16 @@ public partial class MainWindow : Window
                    : "  —  in-app version matches file on disk");
     }
 
+    /// <summary>Short spec tag for the left column: "CC v3" / "CC v2";
+    /// flat v1 cards carry no spec string and read as "CC v1"; anything else "CC ?".</summary>
+    private static string SpecShortLabel(CardDocument doc)
+    {
+        string spec = doc.Spec ?? "";
+        if (spec.Contains("v3", StringComparison.OrdinalIgnoreCase)) return "CC v3";
+        if (spec.Contains("v2", StringComparison.OrdinalIgnoreCase)) return "CC v2";
+        return spec.Length > 0 ? "CC ?" : "CC v1";
+    }
+
     /// <summary>
     /// Writes the uncommitted working copy (committed root + uncommitted pane
     /// text + which field was showing) to the pending-edits store so it
@@ -143,7 +153,7 @@ public partial class MainWindow : Window
                 _doc.Root = pendingRoot.DeepClone();
             _lastFieldKey = null; // a freshly opened card always starts in Edit / Plain Text
             LoadPreview(doc);
-            SpecLabel.Text = $"{doc.Spec}  v{doc.SpecVersion}";
+            SpecLabel.Text = SpecShortLabel(doc);
             NameLabel.Text = doc.DisplayName;
             BuildFieldButtons();
             SelectField(null);
@@ -712,7 +722,7 @@ public partial class MainWindow : Window
                 FieldModel.SetValue(_doc, f, Editor.Text);
                 if (f.Key == "Raw JSON" && specBefore != _doc.Spec)
                 {
-                    SpecLabel.Text = $"{_doc.Spec}  v{_doc.SpecVersion}";
+                    SpecLabel.Text = SpecShortLabel(_doc);
                     BuildFieldButtons();
                 }
             }
@@ -753,7 +763,7 @@ public partial class MainWindow : Window
         {
             FieldModel.SetValue(_doc, f, FieldModel.ValueText(snap, f));
         }
-        SpecLabel.Text = $"{_doc.Spec}  v{_doc.SpecVersion}";
+        SpecLabel.Text = SpecShortLabel(_doc);
         NameLabel.Text = _doc.DisplayName;
         if (f.Key == "Raw JSON") BuildFieldButtons();
         LoadFieldIntoEditor(f, undoable: true); // Ctrl+Z restores the discarded edit
@@ -780,7 +790,7 @@ public partial class MainWindow : Window
         _greetingIndex = 0;
         _lastFieldKey = null;
         _htmlMode = false;
-        SpecLabel.Text = $"{_doc.Spec}  v{_doc.SpecVersion}";
+        SpecLabel.Text = SpecShortLabel(_doc);
         NameLabel.Text = _doc.DisplayName;
         BuildFieldButtons();
         SelectField(null);
@@ -859,7 +869,7 @@ public partial class MainWindow : Window
             _greetingIndex = 0;
             _lastFieldKey = null;
             _htmlMode = false;
-            SpecLabel.Text = $"{_doc.Spec}  v{_doc.SpecVersion}";
+            SpecLabel.Text = SpecShortLabel(_doc);
             NameLabel.Text = _doc.DisplayName;
             BuildFieldButtons();
             SelectField(null);
@@ -3209,7 +3219,7 @@ public partial class MainWindow : Window
     private void RebuildAfterConversion()
     {
         if (_doc is null) return;
-        SpecLabel.Text = $"{_doc.Spec}  v{_doc.SpecVersion}";
+        SpecLabel.Text = SpecShortLabel(_doc);
         BuildFieldButtons();
         SelectField(_currentField is { Key: var k } && FieldModel.Fields.Any(x => x.Key == k)
             ? FieldModel.Fields.First(x => x.Key == k)

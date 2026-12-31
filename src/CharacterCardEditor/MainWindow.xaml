@@ -168,9 +168,9 @@
                         <Image x:Name="PreviewImage" Width="284" Height="426" Stretch="Uniform"
                                RenderOptions.BitmapScalingMode="HighQuality"/>
                     </Border>
-                    <TextBlock x:Name="SpecLabel" Text="no card loaded" Margin="4,6,0,2"
+                    <TextBlock x:Name="NameLabel" Text="" Margin="4,6,0,2" Foreground="#FFCCCCCC"/>
+                    <TextBlock x:Name="SpecLabel" Text="no card loaded" Margin="4,0,0,6"
                                Foreground="#FF9CDCFE" FontWeight="SemiBold"/>
-                    <TextBlock x:Name="NameLabel" Text="" Margin="4,0,0,6" Foreground="#FFCCCCCC"/>
                 </StackPanel>
 
                 <Grid>
