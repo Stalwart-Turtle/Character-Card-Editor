@@ -2053,6 +2053,53 @@ public partial class MainWindow : Window
         catch (Exception ex)
         {
             StatusText.Text = $"Could not open Explorer: {ex.Message}";
+            return;
+        }
+        // Explorer's /select has a long-standing quirk: the file gets selected but
+        // the view can stop a page short of it. Nudge the selection into view from
+        // a background STA thread so the UI never blocks.
+        var th = new System.Threading.Thread(() => ScrollExplorerSelection(path)) { IsBackground = true };
+        th.SetApartmentState(System.Threading.ApartmentState.STA);
+        th.Start();
+    }
+
+    /// <summary>Scrolls the /select'd file into view in its Explorer window
+    /// (UI Automation; silent no-op if the window/item can't be found).</summary>
+    private static void ScrollExplorerSelection(string path)
+    {
+        var root = System.Windows.Automation.AutomationElement.RootElement;
+        string folder = Path.GetDirectoryName(path) ?? "";
+        string fileName = Path.GetFileName(path);
+        for (int attempt = 0; attempt < 5; attempt++)
+        {
+            System.Threading.Thread.Sleep(300);
+            System.Windows.Automation.AutomationElement? win = null;
+            foreach (System.Windows.Automation.AutomationElement w in
+                     root.FindAll(System.Windows.Automation.TreeScope.Children,
+                         System.Windows.Automation.Condition.TrueCondition))
+            {
+                string n = w.Current.Name ?? "";
+                if (n.EndsWith(" - File Explorer") &&
+                    n.StartsWith(folder, System.StringComparison.OrdinalIgnoreCase)) { win = w; break; }
+            }
+            if (win is null) continue;
+            try
+            {
+                var items = win.FindAll(System.Windows.Automation.TreeScope.Descendants,
+                    new System.Windows.Automation.PropertyCondition(
+                        System.Windows.Automation.AutomationElement.ControlTypeProperty,
+                        System.Windows.Automation.ControlType.ListItem));
+                foreach (System.Windows.Automation.AutomationElement it in items)
+                {
+                    if (it.Current.Name == fileName)
+                    {
+                        ((System.Windows.Automation.ScrollItemPattern)it.GetCurrentPattern(
+                            System.Windows.Automation.ScrollItemPattern.Pattern)).ScrollIntoView();
+                        return;
+                    }
+                }
+            }
+            catch { return; }
         }
     }
 
