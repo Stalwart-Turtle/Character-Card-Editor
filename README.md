@@ -175,9 +175,11 @@ Built with **.NET 8 / WPF** and [AvalonEdit](https://github.com/icsharpcode/Aval
   since every commit lands the working copy — on any shift of field, card,
   rename, or greeting, so moving quickly between cards never races the
   autosave. Reopening the card restores those
-  edits; several cards can hold pending edits at once. The status bar then
-  reads *in-app version has uncommitted edits — Revert Card to start fresh
-  with the original data*, or *in-app version matches file on disk* when clean.
+  edits; several cards can hold pending edits at once. The status bar (the
+  card name and spec live in the left column next to the preview) then shows
+  only the save state, colored: green *App version in sync with file on disk*,
+  or yellow *App version has uncommitted edits - Save card to commit changes,
+  or Revert Card to start fresh with the original data*.
   A pending copy is discarded by **Save** (in place) or **Revert Card**.
   **Edit → Discard ALL pending edits** wipes every stored working copy at
   once: a Yes/Cancel confirmation states how many cards are affected, and the

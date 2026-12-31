@@ -81,25 +81,41 @@ public partial class MainWindow : Window
                  (_doc is not null && _savedRoot is not null && !JsonNode.DeepEquals(_doc.Root, _savedRoot));
         CardPathText.Text = _doc?.SourcePath ?? "";
         CardPathText.ToolTip = _doc?.SourcePath; // full path on hover even when trimmed
-        if (_doc is null) { StatusText.Text = "Open a card to begin (File → Open, Ctrl+O)"; return; }
-        StatusText.Text = StateLine();
+        if (_doc is null)
+        {
+            StatusText.Foreground = StatusDefaultBrush; StatusText.Text = "Open a card to begin (File → Open, Ctrl+O)";
+            StatusText.Foreground = StatusDefaultBrush;
+            return;
+        }
+        SetStateStatus(null);
     }
 
     /// <summary>The persistent status-bar state: matches the file, or has
     /// uncommitted edits (with the Revert Card hint).</summary>
     private string StateLine()
     {
-        var name = _doc!.DisplayName;
-        var fmt = _doc.Format switch
-        {
-            CardFormat.Png => "PNG",
-            CardFormat.Charx => "CHARX",
-            _ => "JSON",
-        };
-        return $"{name} — {fmt} — {_doc.Spec} v{_doc.SpecVersion}" +
-               (_dirty
-                   ? "  —  in-app version has uncommitted edits  —  Revert Card to start fresh with the original data"
-                   : "  —  in-app version matches file on disk");
+        // The card name and spec already live in the left column next to the
+        // preview, so the status bar only carries the save-state sentence.
+        return _dirty
+            ? "App version has uncommitted edits - Save card to commit changes, or Revert Card to start fresh with the original data"
+            : "App version in sync with file on disk";
+    }
+
+    private static readonly System.Windows.Media.Brush StatusOkBrush =
+        new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(0x90, 0xEE, 0x90));
+    private static readonly System.Windows.Media.Brush StatusDirtyBrush =
+        new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(0xFF, 0xD7, 0x00));
+    private static readonly System.Windows.Media.Brush StatusDefaultBrush =
+        new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(0xC9, 0xCC, 0xD1));
+
+    /// <summary>Shows the persistent save-state sentence (colored green/yellow),
+    /// optionally preceded by a transient result line.</summary>
+    private void SetStateStatus(string? prefix)
+    {
+        var phrase = StateLine();
+        StatusText.Foreground = StatusDefaultBrush; StatusText.Text = string.IsNullOrEmpty(prefix) ? phrase : $"{prefix} — {phrase}";
+        StatusText.Foreground = _dirty ? StatusDirtyBrush : StatusOkBrush;
+        StatusText.ToolTip = StatusText.Text;
     }
 
     /// <summary>Short spec tag for the left column: "CC v3" / "CC v2";
@@ -210,7 +226,7 @@ public partial class MainWindow : Window
         if ((sender as MenuItem)?.Tag is not string path) return;
         if (!File.Exists(path))
         {
-            StatusText.Text = $"Recent file no longer exists: {path}";
+            StatusText.Foreground = StatusDefaultBrush; StatusText.Text = $"Recent file no longer exists: {path}";
             return;
         }
         OpenCard(path);
@@ -220,7 +236,7 @@ public partial class MainWindow : Window
     {
         AppSettings.ClearRecent();
         RebuildRecentMenu();
-        StatusText.Text = "Recent history cleared.";
+        StatusText.Foreground = StatusDefaultBrush; StatusText.Text = "Recent history cleared.";
     }
 
     private string? AskOpenPath()
@@ -310,7 +326,7 @@ public partial class MainWindow : Window
             // STALE pane and roll the working copy back to the pre-save content.
             if (_currentField is not null) LoadFieldIntoEditor(_currentField);
             UpdateStatus();
-            StatusText.Text = $"Saved {_doc.SourcePath} — {StateLine()}";
+            SetStateStatus($"Saved {_doc.SourcePath}");
             RefreshSelectionGalleryIfVisible(); // pending entry gone — drop the yellow border in place
             NotifyStReloadIfNeeded(_doc.SourcePath, localized: false);
         }
@@ -342,7 +358,7 @@ public partial class MainWindow : Window
         try
         {
             WriteDoc(_doc, dlg.FileName);
-            StatusText.Text = $"Exported to {dlg.FileName}";
+            StatusText.Foreground = StatusDefaultBrush; StatusText.Text = $"Exported to {dlg.FileName}";
         }
         catch (Exception ex)
         {
@@ -552,7 +568,7 @@ public partial class MainWindow : Window
         catch (Exception ex)
         {
             PreviewImage.Source = null;
-            StatusText.Text = "Preview failed: " + ex.Message;
+            StatusText.Foreground = StatusDefaultBrush; StatusText.Text = "Preview failed: " + ex.Message;
         }
     }
 
@@ -658,6 +674,10 @@ public partial class MainWindow : Window
         bool fieldChanged = _lastFieldKey != f.Key;
         if (fieldChanged) { _htmlMode = false; _guardMode = false; }
         GuardToggle.Visibility = f.Guarded ? Visibility.Visible : Visibility.Collapsed;
+        // Non-guarded fields must unlock the pane explicitly: ApplyGuardUi only
+        // manages guarded fields, so without this the read-only state left by a
+        // guarded field's View mode would stick to every field after it.
+        Editor.IsReadOnly = f.Guarded && !_guardMode;
         ApplyGuardUi();
         bool isNotes = f.Key == "Creator Notes";
         bool isMessage = f.Key is "First Message" or "Alternate Greetings" or "Group-Only Greetings";
@@ -785,7 +805,7 @@ public partial class MainWindow : Window
         if (f.Key == "Raw JSON") BuildFieldButtons();
         LoadFieldIntoEditor(f, undoable: true); // Ctrl+Z restores the discarded edit
         UpdateStatus();
-        StatusText.Text = $"Reverted '{f.Label}' to its value at load.";
+        StatusText.Foreground = StatusDefaultBrush; StatusText.Text = $"Reverted '{f.Label}' to its value at load.";
         RefreshSelectionGalleryIfVisible(); // a pane-only dirty card must leave the filter view immediately
     }
 
@@ -812,7 +832,7 @@ public partial class MainWindow : Window
         BuildFieldButtons();
         SelectField(null);
         UpdateStatus();
-        StatusText.Text = $"Card reverted to its loaded state; edit history cleared — {StateLine()}";
+        SetStateStatus("Card reverted to its loaded state; edit history cleared");
         RefreshSelectionGalleryIfVisible(); // card no longer pending — drop it from the filter view now
     }
 
@@ -893,9 +913,7 @@ public partial class MainWindow : Window
             UpdateStatus();
         }
 
-        StatusText.Text = _doc is not null
-            ? $"All pending edits discarded ({n} card(s)) — {StateLine()}"
-            : $"All pending edits discarded ({n} card(s)).";
+        SetStateStatus($"All pending edits discarded ({n} card(s))");
         RefreshSelectionGalleryIfVisible(); // borders must drop in place, not on mode revisit
     }
 
@@ -974,7 +992,7 @@ public partial class MainWindow : Window
         }
         catch (Exception ex)
         {
-            StatusText.Text = $"WebView2 render failed: {ex.Message} — using simplified view.";
+            StatusText.Foreground = StatusDefaultBrush; StatusText.Text = $"WebView2 render failed: {ex.Message} — using simplified view.";
             _webviewBroken = true;
             ShowMiniHtml(html);
         }
@@ -990,7 +1008,7 @@ public partial class MainWindow : Window
         }
         catch (Exception ex)
         {
-            StatusText.Text = $"HTML render failed: {ex.Message}";
+            StatusText.Foreground = StatusDefaultBrush; StatusText.Text = $"HTML render failed: {ex.Message}";
             _htmlMode = false;
         }
     }
@@ -1018,7 +1036,7 @@ public partial class MainWindow : Window
         catch (Exception ex)
         {
             _webviewBroken = true;
-            StatusText.Text = $"WebView2 unavailable ({ex.Message.Split('\n')[0]}) — HTML shows a simplified render.";
+            StatusText.Foreground = StatusDefaultBrush; StatusText.Text = $"WebView2 unavailable ({ex.Message.Split('\n')[0]}) — HTML shows a simplified render.";
         }
     }
 
@@ -1334,7 +1352,7 @@ public partial class MainWindow : Window
         stack.EndUndoGroup();
         _greetingIndex = 0;
         UpdateStatus();
-        StatusText.Text = $"Greeting order saved ({_reorderItems.Count} greetings) — Save the card to write it to disk — {StateLine()}";
+        SetStateStatus($"Greeting order saved ({_reorderItems.Count} greetings) — Save the card to write it to disk");
     }
 
     private sealed class GreetingListOp : ICSharpCode.AvalonEdit.Document.IUndoableOperation
@@ -1538,7 +1556,7 @@ public partial class MainWindow : Window
         ExtractionInfoText.Text = items.Count == 0
             ? "Displaying media items in all messages sequentially."
             : $"Displaying media items in all messages sequentially — {items.Count} item(s) scanned.";
-        StatusText.Text = items.Count == 0
+        StatusText.Foreground = StatusDefaultBrush; StatusText.Text = items.Count == 0
             ? "No linked media found in First Message / Alternate Greetings."
             : $"{items.Count} media item(s) found in {messages.Count} message(s).";
         await ShowScanResultsAsync(items);
@@ -1554,7 +1572,7 @@ public partial class MainWindow : Window
         ExtractionInfoText.Text = items.Count == 0
             ? "Displaying media items in Creator's Notes."
             : $"Displaying media items in Creator's Notes — {items.Count} item(s) scanned.";
-        StatusText.Text = items.Count == 0
+        StatusText.Foreground = StatusDefaultBrush; StatusText.Text = items.Count == 0
             ? "No linked media found in Creator's Notes."
             : $"{items.Count} media item(s) found in Creator's Notes.";
         await ShowScanResultsAsync(items);
@@ -1607,7 +1625,7 @@ public partial class MainWindow : Window
         catch (Exception ex)
         {
             _mediaWebBroken = true;
-            StatusText.Text = $"WebView2 unavailable ({ex.Message.Split('\n')[0]}) — media listed as links.";
+            StatusText.Foreground = StatusDefaultBrush; StatusText.Text = $"WebView2 unavailable ({ex.Message.Split('\n')[0]}) — media listed as links.";
         }
     }
 
@@ -2092,7 +2110,7 @@ public partial class MainWindow : Window
         }
         catch (Exception ex)
         {
-            StatusText.Text = $"Could not open Explorer: {ex.Message}";
+            StatusText.Foreground = StatusDefaultBrush; StatusText.Text = $"Could not open Explorer: {ex.Message}";
             return;
         }
         // Explorer's /select has a long-standing quirk: the file gets selected but
@@ -2356,7 +2374,7 @@ public partial class MainWindow : Window
         catch (Exception ex)
         {
             _selWebBroken = true;
-            StatusText.Text = $"WebView2 unavailable ({ex.Message.Split('\n')[0]}) — cards listed as paths.";
+            StatusText.Foreground = StatusDefaultBrush; StatusText.Text = $"WebView2 unavailable ({ex.Message.Split('\n')[0]}) — cards listed as paths.";
         }
     }
 
@@ -2473,7 +2491,7 @@ public partial class MainWindow : Window
         }
         catch (Exception ex)
         {
-            StatusText.Text = $"Media mapping failed: {ex.Message.Split('\n')[0]}";
+            StatusText.Foreground = StatusDefaultBrush; StatusText.Text = $"Media mapping failed: {ex.Message.Split('\n')[0]}";
         }
     }
 
@@ -2495,7 +2513,7 @@ public partial class MainWindow : Window
             return false;
         }
         AppSettings.SetStLocation(dlg.FolderName);
-        StatusText.Text = $"SillyTavern location set: {dlg.FolderName}";
+        StatusText.Foreground = StatusDefaultBrush; StatusText.Text = $"SillyTavern location set: {dlg.FolderName}";
         ApplyMappingToViews();
         RefreshLocalMediaViews();
         return true;
@@ -2505,7 +2523,7 @@ public partial class MainWindow : Window
     {
         if (!ConfirmRemoveStLocation()) return;
         AppSettings.RemoveStLocation(); // also clears the remembered ST user cache
-        StatusText.Text = "SillyTavern location removed — localized cards' media will no longer resolve.";
+        StatusText.Foreground = StatusDefaultBrush; StatusText.Text = "SillyTavern location removed — localized cards' media will no longer resolve.";
         ApplyMappingToViews();
         RefreshLocalMediaViews();
     }
@@ -2590,7 +2608,7 @@ public partial class MainWindow : Window
     {
         if (_scanItems.Count == 0)
         {
-            StatusText.Text = "Run 'Message Media Extraction' or 'Creator's Notes Media Extraction' first — nothing scanned yet.";
+            StatusText.Foreground = StatusDefaultBrush; StatusText.Text = "Run 'Message Media Extraction' or 'Creator's Notes Media Extraction' first — nothing scanned yet.";
             return;
         }
         var ask = AskBatchSave();
@@ -2693,7 +2711,7 @@ public partial class MainWindow : Window
     private async Task BatchSaveAsync(string folder, string prefix)
     {
         var (saved, fail) = await SaveItemsAsync(_scanItems, folder, prefix, m => StatusText.Text = m);
-        StatusText.Text = fail == 0
+        StatusText.Foreground = StatusDefaultBrush; StatusText.Text = fail == 0
             ? $"Batch Save: {saved.Count} file(s) saved to {folder}"
             : $"Batch Save: {saved.Count} saved, {fail} failed — see status log above.";
     }
@@ -2824,14 +2842,14 @@ public partial class MainWindow : Window
             return;
         }
 
-        StatusText.Text = $"Localizing: saving {all.Count} media file(s)…";
+        StatusText.Foreground = StatusDefaultBrush; StatusText.Text = $"Localizing: saving {all.Count} media file(s)…";
         var (saved, fail) = await SaveItemsAsync(all, folder, prefix, m => StatusText.Text = m);
         if (saved.Count == 0)
         {
             MessageBox.Show(this,
                 $"No media could be saved into {folder}.\n\nThe card was not localized.",
                 "Localize failed", MessageBoxButton.OK, MessageBoxImage.Error);
-            StatusText.Text = "Localize: nothing saved.";
+            StatusText.Foreground = StatusDefaultBrush; StatusText.Text = "Localize: nothing saved.";
             return;
         }
 
@@ -2889,7 +2907,7 @@ public partial class MainWindow : Window
                 _savedRoot = _doc.Root.DeepClone();
                 PendingEdits.Remove(_doc.SourcePath); // committed — no pending copy needed
                 UpdateStatus();
-                StatusText.Text = $"Localized in place and saved: {saved.Count} file(s) saved to {folder}." +
+                StatusText.Foreground = StatusDefaultBrush; StatusText.Text = $"Localized in place and saved: {saved.Count} file(s) saved to {folder}." +
                                   (fail > 0 ? $" ({fail} failed)" : "");
                 NotifyStReloadIfNeeded(_doc.SourcePath, localized: true);
             }
@@ -2931,7 +2949,7 @@ public partial class MainWindow : Window
             try
             {
                 WriteDoc(clone, dlg.FileName);
-                StatusText.Text = $"Localized copy exported to {dlg.FileName} " +
+                StatusText.Foreground = StatusDefaultBrush; StatusText.Text = $"Localized copy exported to {dlg.FileName} " +
                                   $"({saved.Count} file(s) saved to {folder}).";
             }
             catch (Exception ex)
@@ -3234,7 +3252,7 @@ public partial class MainWindow : Window
             else
                 count = ReplaceNextOccurrence(needle, replBox.Text, matchCase.IsChecked == true);
             MarkDirty();
-            StatusText.Text = count > 0
+            StatusText.Foreground = StatusDefaultBrush; StatusText.Text = count > 0
                 ? $"Replaced {count} occurrence(s) of \"{needle}\""
                 : $"No matches for \"{needle}\"";
             UpdateInfoBar(_currentField ?? FieldModel.Fields[0]);
@@ -3324,7 +3342,7 @@ public partial class MainWindow : Window
                 _doc.Root["spec_version"] = "3.0";
             }
             RebuildAfterConversion();
-            StatusText.Text = $"Converted to {(v2 ? "v2" : "v3")} (unsaved — use Save or Export As)";
+            StatusText.Foreground = StatusDefaultBrush; StatusText.Text = $"Converted to {(v2 ? "v2" : "v3")} (unsaved — use Save or Export As)";
         }
         catch (Exception ex)
         {
@@ -3350,11 +3368,13 @@ public partial class MainWindow : Window
         if (!CommitCurrentField()) return;
         var (errors, warnings) = ValidateCard(_doc);
         if (errors.Count == 0 && warnings.Count == 0)
-            StatusText.Text = "Validation passed — no issues found.";
+        {
+            StatusText.Foreground = StatusDefaultBrush; StatusText.Text = "Validation passed — no issues found.";
+        }
         else
         {
             var all = errors.Select(e => "ERROR: " + e).Concat(warnings).ToList();
-            StatusText.Text = $"Validation: {errors.Count} error(s), {warnings.Count} warning(s) — " +
+            StatusText.Foreground = StatusDefaultBrush; StatusText.Text = $"Validation: {errors.Count} error(s), {warnings.Count} warning(s) — " +
                               string.Join("; ", all.Take(3)) + (all.Count > 3 ? " …" : "");
         }
     }
