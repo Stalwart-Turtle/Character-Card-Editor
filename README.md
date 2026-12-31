@@ -164,7 +164,10 @@ Built with **.NET 8 / WPF** and [AvalonEdit](https://github.com/icsharpcode/Aval
   **Edit → Discard ALL pending edits** wipes every stored working copy at
   once: a Yes/Cancel confirmation states how many cards are affected, and the
   open card is reverted to its load-time state too so the discarded edits can't
-  be re-flushed. Not recoverable.
+  be re-flushed. Not recoverable. Working copies stored before the store
+  recorded source paths (legacy entries) appear as inert '?' placeholder tiles
+  captioned with the card name, so the gallery always shows exactly what
+  Discard ALL will wipe; they cannot be opened and are removed by Discard ALL.
 - Unknown PNG chunks and all `extensions` data survive every round-trip.
 
 ## Build & run

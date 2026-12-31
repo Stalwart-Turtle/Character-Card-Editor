@@ -643,7 +643,7 @@ public partial class MainWindow : Window
         var panel = new StackPanel { Margin = new Thickness(14) };
         panel.Children.Add(new TextBlock
         {
-            Text = $"Warning - You have currently have pending edits on {n} card(s).  " +
+            Text = $"Warning - You currently have pending edits on {n} card(s).  " +
                    "Discarding all pending edits is not recoverable.  " +
                    "Press Yes to discard, or press Cancel to keep the current pending edits.",
             TextWrapping = TextWrapping.Wrap,
@@ -670,7 +670,9 @@ public partial class MainWindow : Window
     /// be re-flushed by the autosave timer. Irreversible by design.</summary>
     private void DiscardAllPending_Click(object sender, RoutedEventArgs e)
     {
-        int n = PendingEdits.Count();
+        // Count the same list the gallery renders (store entries + live open-card
+        // edits), so the confirmation can never disagree with what the user sees.
+        int n = PendingCardEntries().Count();
         if (!AskDiscardAll(n)) return;
 
         bool openCarriesEdits = _doc?.SourcePath is not null &&
@@ -1507,15 +1509,19 @@ public partial class MainWindow : Window
         // IsPendingPath covers both the store and the open card's live in-memory
         // dirty state, so borders never lag a save/discard/typing event. In the
         // pending view every visible card is pending by construction.
-        var pending = new HashSet<string>(_visible.Where(c => IsPendingPath(c.Path)).Select(c => c.Path),
-                                          StringComparer.OrdinalIgnoreCase);
+        var pending = new HashSet<string>(_selPendingOnly
+            ? _visible.Select(c => c.Path)
+            : _visible.Where(c => IsPendingPath(c.Path)).Select(c => c.Path),
+            StringComparer.OrdinalIgnoreCase);
         // Thumbnails for cards outside the browsed folder ride their own
         // virtual-host mapping so the pending view can span directories.
         var dirToHost = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         var desired = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         string normSel = _selDir is null ? "" : Path.GetFullPath(_selDir).TrimEnd('\\', '/');
+        var legacyNames = new Dictionary<string, string>();
         foreach (var c in _visible)
         {
+            if (c.Path.Length == 0) { legacyNames[""] = c.Name; continue; }
             string dir = Path.GetFullPath(Path.GetDirectoryName(c.Path) ?? "").TrimEnd('\\', '/');
             if (dir == normSel || !Directory.Exists(dir)) continue;
             desired[HostForDir(dir)] = dir;
@@ -1523,7 +1529,7 @@ public partial class MainWindow : Window
         foreach (var (h, d) in desired) dirToHost[d] = h;
         _pendHosts = desired;
         ApplyMappingToViews();
-        SelectionWeb.NavigateToString(CardGallery.BuildPage(slice, pending, dirToHost));
+        SelectionWeb.NavigateToString(CardGallery.BuildPage(slice, pending, dirToHost, legacyNames));
         // Record injection rides the NavigationCompleted hook (every navigation
         // recreates the page, so the engine must be re-fed after each one).
     }
@@ -2058,6 +2064,7 @@ public partial class MainWindow : Window
             if (action == "fuzzyerr") return; // engine build failed — substring fallback stays in charge
             string path = json.RootElement.TryGetProperty("p", out var p) ? p.GetString() ?? "" : "";
             if (path.Length == 0 || !File.Exists(path)) return;
+            if (path.Length == 0) return; // legacy working-copy tile is inert
             if (action == "open") { OpenCard(path); SetMode(EditorMode.Edit); }
             else if (action == "ctx") ShowSelectionContextMenu(path);
         }

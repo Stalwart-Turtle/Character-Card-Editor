@@ -133,9 +133,12 @@ public static class PendingEdits
                     continue; // corrupt entry — skip silently
                 }
                 if (string.IsNullOrEmpty(path) && byHash.TryGetValue(hash, out var rp)) path = rp;
-                if (string.IsNullOrEmpty(path)) continue;
-                if (string.IsNullOrEmpty(name)) name = Path.GetFileNameWithoutExtension(path);
-                result.Add((path, name, root));
+                // Pathless legacy entries (written before the store recorded paths)
+                // still carry a real working copy - keep them visible as inert
+                // placeholder tiles so the gallery and Discard-ALL count agree.
+                if (string.IsNullOrEmpty(name))
+                    name = path is { Length: > 0 } ? Path.GetFileNameWithoutExtension(path) : "Unknown card";
+                result.Add((path ?? "", name, root));
             }
         }
         catch

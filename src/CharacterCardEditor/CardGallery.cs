@@ -14,7 +14,8 @@ namespace CharacterCardEditor;
 public static class CardGallery
 {
     public static string BuildPage(IReadOnlyList<string> files, HashSet<string>? pendingPaths = null,
-                                   Dictionary<string, string>? dirToHost = null)
+                                   Dictionary<string, string>? dirToHost = null,
+                                   Dictionary<string, string>? displayNames = null)
     {
         var sb = new StringBuilder();
         sb.Append("<!DOCTYPE html><html><head><meta charset=\"utf-8\"><style>\n");
@@ -32,12 +33,18 @@ public static class CardGallery
 
         foreach (var file in files)
         {
-            string name = Path.GetFileName(file);
+            bool legacy = file.Length == 0;
+            string name = legacy
+                ? (displayNames is not null && displayNames.TryGetValue(file, out var dn) && dn.Length > 0 ? dn : "Unknown card")
+                : Path.GetFileName(file);
             string ext = Path.GetExtension(name).ToLowerInvariant();
             bool pend = pendingPaths is not null && pendingPaths.Contains(file);
             sb.Append("<div class=\"").Append(pend ? "tile pend" : "tile")
-              .Append("\" data-p=\"").Append(Escape(file)).Append("\" title=\"").Append(Escape(name)).Append("\">");
-            if (ext == ".png")
+              .Append("\" data-p=\"").Append(Escape(file)).Append("\" title=\"")
+              .Append(Escape(legacy ? name + " - legacy working copy, no source path recorded (inert)" : name)).Append("\">");
+            if (legacy)
+                sb.Append("<div class=\"ph\">?</div>");
+            else if (ext == ".png")
             {
                 // Cards outside the browsed folder are served through their own
                 // virtual-host mapping (the pending filter can span directories).
