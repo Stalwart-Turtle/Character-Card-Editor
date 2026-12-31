@@ -1981,19 +1981,37 @@ public partial class MainWindow : Window
     /// "N results | M Cards Hidden" just right of the page navigator.</summary>
     private void UpdateSearchStats()
     {
-        bool active = _mode == EditorMode.Selection && !string.IsNullOrEmpty(SearchBox.Text);
-        SelSearchStats.Text = $"{_visible.Count} results | {Math.Max(0, _searchSourceCount - _visible.Count)} Cards Hidden";
-        SelSearchStats.Visibility = active ? Visibility.Visible : Visibility.Collapsed;
-        if (active)
+        bool searching = _mode == EditorMode.Selection && !string.IsNullOrEmpty(SearchBox.Text);
+        if (searching)
         {
-            SelSearchStats.UpdateLayout(); // measure the readout's real width first
-            // A center-aligned element with left margin L puts its left edge at
-            // L + (W - L - s)/2; solving for "gap right of the navigator's right edge"
-            // (W/2 + navW/2 + gap) gives L = navW + 2*gap + s.
-            const double gap = 12;
-            SelSearchStats.Margin = new Thickness(
-                SelPageNav.ActualWidth + 2 * gap + SelSearchStats.ActualWidth, 0, 0, 0);
+            SelSearchStats.Text = $"{_visible.Count} results | {Math.Max(0, _searchSourceCount - _visible.Count)} Cards Hidden";
+            SelSearchStats.Visibility = Visibility.Visible;
         }
+        else
+        {
+            // Idle readout: how many cards the current pool actually holds.
+            int total = _selPendingOnly
+                ? PendingCardEntries().Count()
+                : (_selDir is not null ? _selCards.Count : 0);
+            if (_mode == EditorMode.Selection && total > 0)
+            {
+                SelSearchStats.Text = $"{total} cards total";
+                SelSearchStats.Visibility = Visibility.Visible;
+            }
+            else
+            {
+                SelSearchStats.Visibility = Visibility.Collapsed;
+                return;
+            }
+        }
+
+        SelSearchStats.UpdateLayout(); // measure the readout's real width first
+        // A center-aligned element with left margin L puts its left edge at
+        // L + (W - L - s)/2; solving for "gap right of the navigator's right edge"
+        // (W/2 + navW/2 + gap) gives L = navW + 2*gap + s.
+        const double gap = 12;
+        SelSearchStats.Margin = new Thickness(
+            SelPageNav.ActualWidth + 2 * gap + SelSearchStats.ActualWidth, 0, 0, 0);
     }
 
     private void SelPageNav_SizeChanged(object sender, SizeChangedEventArgs e) => UpdateSearchStats();
