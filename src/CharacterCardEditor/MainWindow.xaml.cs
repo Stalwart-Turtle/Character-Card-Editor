@@ -693,6 +693,13 @@ public partial class MainWindow : Window
     private bool CommitCurrentField()
     {
         if (_doc is null || _currentField is null) return true;
+        // Truth rule: commit only what the user actually changed. If the pane
+        // still holds exactly the text we loaded, there is nothing to write
+        // back — merely browsing fields must never dirty a card. (Without this
+        // a field whose node is missing renders as "" and committing would
+        // CREATE the key — e.g. 'Avatar / Misc' on a card without one — and
+        // the card would show pending edits with no user change at all.)
+        if (_lastLoadedText is not null && Editor.Text == _lastLoadedText) return true;
         var f = _currentField;
         try
         {
