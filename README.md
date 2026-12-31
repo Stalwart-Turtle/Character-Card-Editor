@@ -28,8 +28,12 @@ Built with **.NET 8 / WPF** and [AvalonEdit](https://github.com/icsharpcode/Aval
   a small box with just enough text to remind you of the content),
   Group-Only Greetings, Example Dialogue, Creator Notes,
   System Prompt,
-  Post-History Instructions, Tags, Creator, Character Version, Source,
-  Lorebook, dates, Extensions, and more.
+  Post-History Instructions, Tags, Creator, Character Version, Lorebook,
+  Extensions, and — last — the three provenance fields (Source, creation_date,
+  modification_date). Those open in a read-only **View** mode by default: the
+  info bar explains they hold provenance metadata and are not meant to be
+  edited by users, and an explicit **Edit** button unlocks the pane
+  ("Edit this field at your own risk").
 - **Info bar** above the editor explains each field and shows character/token
   estimates so you can see what costs prompt space.
 - **Extraction mode** (Card menu): swaps the field buttons for extraction

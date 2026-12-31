@@ -9,7 +9,8 @@ public sealed record FieldDef(
     string Label,
     string Info,
     string Kind = "text",          // text | multiline | list | rawjson
-    bool RequiresV3 = false);
+    bool RequiresV3 = false,
+    bool Guarded = false);         // provenance metadata: View by default, explicit Edit
 
 /// <summary>
 /// Field definitions in the logical order the editor presents them.
@@ -58,21 +59,22 @@ public static class FieldModel
         new("Tags", "Tags", "Short labels for card discovery. Must not be used for prompt engineering.", "list"),
         new("Creator", "Creator", "Author name. Metadata only.", "text"),
         new("Character Version", "Character Version", "Card version string. Metadata only.", "text"),
-        new("Source", "Source", "v3 only. List of sources/links for this card. SHOULD NOT be user-edited; append only.",
-            "list", true),
         new("Character Book (Lorebook)", "character_book",
             "Lorebook: keyword-triggered entries injected into context. Keys, content, order, depth, decorators. " +
             "Edit as JSON here; entries are objects with keys[], content, enabled, insertion_order, and more.",
             "rawjson"),
-        new("Creation Date", "creation_date",
-            "v3 only. Unix timestamp in seconds (UTC). 0 = unknown. Apps SHOULD NOT let users edit this.", "text", true),
-        new("Modification Date", "modification_date",
-            "v3 only. Unix timestamp in seconds (UTC), updated on export. 0 = unknown. Not user-editable.", "text", true),
         new("Extensions", "extensions",
             "App-specific data. Must default to {}. Never destroyed by well-behaved editors. " +
             "Our v2 conversion stashes v3-only fields here under 'ccv3'.", "rawjson"),
         new("Avatar / Misc", "avatar",
             "Legacy V1 field: URL of the character's avatar. Kept for compatibility; v3 uses assets instead.", "text"),
+        // Provenance metadata last: View by default, explicit Edit unlocks the pane.
+        new("Source", "Source", "v3 only. List of sources/links for this card. SHOULD NOT be user-edited; append only.",
+            "list", true, true),
+        new("Creation Date", "creation_date",
+            "v3 only. Unix timestamp in seconds (UTC). 0 = unknown.", "text", true, true),
+        new("Modification Date", "modification_date",
+            "v3 only. Unix timestamp in seconds (UTC), updated on export. 0 = unknown.", "text", true, true),
     };
 
     /// <summary>Fields actually present (or relevant) for a given spec.</summary>
@@ -149,6 +151,13 @@ public static class FieldModel
                     }
                     break;
                 }
+
+            case "text" when f.Guarded:
+                // Provenance fields: keep the spec's number type when the text parses
+                // as an integer; anything else is stored verbatim (user's risk).
+                if (long.TryParse(text.Trim(), out var n)) data[f.KeyName()] = n;
+                else data[f.KeyName()] = text;
+                break;
 
             default:
                 data[f.KeyName()] = text;

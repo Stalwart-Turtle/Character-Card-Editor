@@ -226,6 +226,17 @@
                                     Visibility="Collapsed"
                                     ToolTip="Open the drag-to-reorder view for the alternate greetings. Nothing changes until 'Save New Order' is clicked."/>
                         </StackPanel>
+                        <!-- Provenance fields (Source, dates): locked View by default -->
+                        <StackPanel x:Name="GuardToggle" Orientation="Horizontal" Visibility="Collapsed" Margin="0,6,0,0">
+                            <Button x:Name="GuardViewBtn" Content="View" Padding="12,3"
+                                    Background="Transparent" Foreground="#FFCCCCCC"
+                                    BorderBrush="#FF3C3F44" BorderThickness="1" Click="GuardView_Click"
+                                    ToolTip="Read-only view (default)"/>
+                            <Button x:Name="GuardEditBtn" Content="Edit" Padding="12,3" Margin="6,0,0,0"
+                                    Background="Transparent" Foreground="#FFCCCCCC"
+                                    BorderBrush="#FF3C3F44" BorderThickness="1" Click="GuardEdit_Click"
+                                    ToolTip="Unlock the pane for editing — this field holds provenance metadata"/>
+                        </StackPanel>
                     </StackPanel>
                 </Border>
 

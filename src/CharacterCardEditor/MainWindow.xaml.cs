@@ -25,6 +25,7 @@ public partial class MainWindow : Window
     private JsonNode? _savedRoot;    // last saved state — what "unsaved changes" is measured against
     private bool _suppressDirty; // true while we set editor text programmatically
     private bool _htmlMode;      // Creator Notes pane showing rendered HTML
+    private bool _guardMode;     // provenance field pane unlocked for editing
     private string? _lastFieldKey; // field whose Edit/Display choice we keep while navigating
     private string _lastLoadedText = ""; // editor text as last loaded — pane-dirty detector
     private bool _webviewReady;  // WebView2 core initialised
@@ -566,7 +567,11 @@ public partial class MainWindow : Window
         {
             var btn = new Button
             {
-                Content = f.Label,
+                // A TextBlock (not a bare string) as content: WPF renders string
+                // content through AccessText, which eats underscores as access-key
+                // mnemonics (creation_date displayed as creationdate with a stray
+                // underline). Field labels keep their underscores this way.
+                Content = new TextBlock { Text = f.Label, TextWrapping = TextWrapping.Wrap },
                 Style = (Style)Resources["FieldButton"],
                 Tag = f,
             };
@@ -646,7 +651,14 @@ public partial class MainWindow : Window
             SetEditorText(FieldModel.ValueText(_doc, f), undoable);
         }
         _lastLoadedText = Editor.Text;
-        Editor.IsReadOnly = false;
+        // Keep the Edit/Display (or Plain/HTML) choice while navigating within the
+        // same field — e.g. cycling through Alternate Greetings with ▲/▼ — but reset
+        // to the default (Edit / Plain Text, View for provenance fields) whenever
+        // the selected field changes.
+        bool fieldChanged = _lastFieldKey != f.Key;
+        if (fieldChanged) { _htmlMode = false; _guardMode = false; }
+        GuardToggle.Visibility = f.Guarded ? Visibility.Visible : Visibility.Collapsed;
+        ApplyGuardUi();
         bool isNotes = f.Key == "Creator Notes";
         bool isMessage = f.Key is "First Message" or "Alternate Greetings" or "Group-Only Greetings";
         HtmlToggle.Visibility = (isNotes || isMessage) ? Visibility.Visible : Visibility.Collapsed;
@@ -659,10 +671,6 @@ public partial class MainWindow : Window
         HtmlRenderedBtn.ToolTip = isNotes
             ? "Render this field's HTML (read-only preview)"
             : "Preview how SillyTavern renders this message, images included (read-only)";
-        // Keep the Edit/Display (or Plain/HTML) choice while navigating within the
-        // same field — e.g. cycling through Alternate Greetings with ▲/▼ — but reset
-        // to the default (Edit / Plain Text) whenever the selected field changes.
-        if (_lastFieldKey != f.Key) _htmlMode = false;
         _lastFieldKey = f.Key;
         ApplyHtmlMode();
         if (_htmlMode) _ = ShowHtmlViewAsync(); // same field reloaded: re-render the new text
@@ -894,9 +902,41 @@ public partial class MainWindow : Window
     private void UpdateInfoBar(FieldDef f)
     {
         InfoTitle.Text = f.Label;
-        InfoBody.Text = f.Info;
+        InfoBody.Text = f.Guarded
+            ? "This field holds provenance metadata and is not meant to be edited by users. " + f.Info +
+              " Edit this field at your own risk."
+            : f.Info;
         var text = Editor.Text;
         InfoStats.Text = $"{text.Length:N0} chars  ·  ~{FieldModel.EstimateTokens(text):N0} tokens (estimate)";
+    }
+
+    // ================= Provenance fields: View / Edit guard =================
+
+    private void GuardView_Click(object sender, RoutedEventArgs e) { _guardMode = false; ApplyGuardUi(); }
+
+    private void GuardEdit_Click(object sender, RoutedEventArgs e)
+    {
+        _guardMode = true;
+        ApplyGuardUi();
+        Editor.Focus();
+    }
+
+    /// <summary>Applies the View/Edit lock state of a provenance field: read-only
+    /// pane plus highlighted active button. No-op for non-guarded fields.</summary>
+    private void ApplyGuardUi()
+    {
+        if (_currentField?.Guarded != true) return;
+        Editor.IsReadOnly = !_guardMode;
+        var activeBg = new SolidColorBrush(Color.FromRgb(0x44, 0x48, 0x52));
+        var idleBg = new SolidColorBrush(Colors.Transparent);
+        var activeFg = new SolidColorBrush(Color.FromRgb(0xDC, 0xDC, 0xAA));
+        var idleFg = new SolidColorBrush(Color.FromRgb(0xCC, 0xCC, 0xCC));
+        GuardViewBtn.Background = _guardMode ? idleBg : activeBg;
+        GuardViewBtn.Foreground = _guardMode ? idleFg : activeFg;
+        GuardViewBtn.FontWeight = _guardMode ? FontWeights.Normal : FontWeights.SemiBold;
+        GuardEditBtn.Background = _guardMode ? activeBg : idleBg;
+        GuardEditBtn.Foreground = _guardMode ? activeFg : idleFg;
+        GuardEditBtn.FontWeight = _guardMode ? FontWeights.SemiBold : FontWeights.Normal;
     }
 
     // ================= Creator Notes: Plain Text / HTML toggle =================
