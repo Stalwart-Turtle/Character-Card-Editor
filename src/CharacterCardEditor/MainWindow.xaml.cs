@@ -335,6 +335,9 @@ public partial class MainWindow : Window
 
     private static void WriteDoc(CardDocument doc, string path)
     {
+        // Hybrid cards: keep the v1-era top-level mirrors in step with data{}
+        // so ST never sees two disagreeing layers (mismatch warnings).
+        CardFile.SyncLegacyMirrors(doc.Root);
         if (path.EndsWith(".png", StringComparison.OrdinalIgnoreCase))
             CardFile.SavePng(doc, path, backfill: doc.IsV3);
         else if (path.EndsWith(".charx", StringComparison.OrdinalIgnoreCase))

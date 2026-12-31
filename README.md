@@ -147,6 +147,9 @@ Built with **.NET 8 / WPF** and [AvalonEdit](https://github.com/icsharpcode/Aval
   The backfill is a clean v2 envelope (spec/spec_version/data only) — hybrid
   cards' v1-era top-level duplicates are dropped from it, so ST never compares
   two disagreeing layers and prints 'Spec v2 data mismatch' warnings.
+  Every save also re-syncs hybrid cards' v1-era top-level mirrors from
+  `data{}` (the layer every consumer treats as authoritative), so any
+  card the app wrote stays mismatch-free for SillyTavern's v2 loader.
 - **Nothing is written until you Save** (Ctrl+S). Edits live in a working copy
   that keeps every field and the Raw JSON view in agreement; **Edit → Revert
   field edit** restores the current field to its value at load time (undoable

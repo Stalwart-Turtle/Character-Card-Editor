@@ -544,4 +544,28 @@ public static class CardFile
         d["creator_notes"] = "This card is a V3 card loaded as V2. Some fields may be lost.\n" + CardDocument.Text(d["creator_notes"]);
         return clone;
     }
+
+    /// <summary>Hybrid cards carry v1-era top-level mirrors of the data{} fields
+    /// (name, first_mes, ...) beside the authoritative data object. Every
+    /// consumer treats data{} as authoritative — SillyTavern's readFromV2 even
+    /// overwrites the mirrors with the data values in memory — but when the app
+    /// rewrites data{} (field edits, Raw JSON bulk replaces, media localization)
+    /// the mirrors desync and ST logs 'Spec v2 data mismatch with Spec v1'
+    /// warnings, printing the whole field content. Re-sync the mirrors from
+    /// data{} on every save so app-written cards never carry the inconsistency.
+    /// Fields are only touched when BOTH layers carry the key; clean-envelope
+    /// cards are unaffected.</summary>
+    public static void SyncLegacyMirrors(JsonNode root)
+    {
+        if (root is not JsonObject o || o["data"] is not JsonObject d) return;
+        foreach (var k in new[]
+        {
+            "name", "description", "personality", "scenario", "first_mes",
+            "mes_example", "creator_notes", "tags", "alternate_greetings",
+        })
+        {
+            if (o[k] is not null && d[k] is not null)
+                o[k] = d[k]?.DeepClone();
+        }
+    }
 }
