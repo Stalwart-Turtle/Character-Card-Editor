@@ -555,6 +555,25 @@ public static class CardFile
     /// data{} on every save so app-written cards never carry the inconsistency.
     /// Fields are only touched when BOTH layers carry the key; clean-envelope
     /// cards are unaffected.</summary>
+    /// <summary>The card spec declares name/description/personality/scenario/
+    /// first_mes/mes_example mandatory, defaulting to the empty string. Sloppy
+    /// cards omit some of these keys entirely, and SillyTavern's v2 loader logs
+    /// 'Spec v2 data missing for unknown field: X' for each omission (an empty
+    /// string is fine; an absent key is not). Fill the gaps on save so
+    /// app-written cards never trigger that noise.</summary>
+    public static void EnsureRequiredTextFields(JsonNode root)
+    {
+        if (root is not JsonObject o || o["data"] is not JsonObject d) return;
+        foreach (var k in new[]
+        {
+            "name", "description", "personality", "scenario",
+            "first_mes", "mes_example",
+        })
+        {
+            if (d[k] is null) d[k] = "";
+        }
+    }
+
     public static void SyncLegacyMirrors(JsonNode root)
     {
         if (root is not JsonObject o || o["data"] is not JsonObject d) return;

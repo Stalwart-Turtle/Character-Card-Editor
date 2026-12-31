@@ -336,8 +336,11 @@ public partial class MainWindow : Window
     private static void WriteDoc(CardDocument doc, string path)
     {
         // Hybrid cards: keep the v1-era top-level mirrors in step with data{}
-        // so ST never sees two disagreeing layers (mismatch warnings).
+        // so ST never sees two disagreeing layers (mismatch warnings), and
+        // fill spec-mandatory text fields the card is missing entirely so ST's
+        // v2 loader doesn't log 'data missing' lines for them either.
         CardFile.SyncLegacyMirrors(doc.Root);
+        CardFile.EnsureRequiredTextFields(doc.Root);
         if (path.EndsWith(".png", StringComparison.OrdinalIgnoreCase))
             CardFile.SavePng(doc, path, backfill: doc.IsV3);
         else if (path.EndsWith(".charx", StringComparison.OrdinalIgnoreCase))
