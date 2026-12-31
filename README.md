@@ -15,7 +15,10 @@ Built with **.NET 8 / WPF** and [AvalonEdit](https://github.com/icsharpcode/Aval
   (with a rename dialog), Nickname, Description, Personality, Scenario,
   First Message, Alternate Greetings (with an Up/Down greeting navigator plus
   Add Greeting / Delete this Greeting buttons — deletes renumber the list
-  automatically), Group-Only Greetings, Example Dialogue, Creator Notes,
+  automatically — and a Reorder Greetings view: drag rows into a new order,
+  Reset Order restores the order the view opened with, and nothing touches the
+  card until Save New Order; the saved reorder is a single Ctrl+Z/Ctrl+Y),
+  Group-Only Greetings, Example Dialogue, Creator Notes,
   System Prompt,
   Post-History Instructions, Tags, Creator, Character Version, Source,
   Lorebook, dates, Extensions, and more.

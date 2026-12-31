@@ -416,6 +416,9 @@ public partial class MainWindow : Window
         f ??= FieldModel.Fields.First(x => x.Key == "Raw JSON");
         _currentField = f;
         _greetingMode = f.Key is "Alternate Greetings" or "Group-Only Greetings";
+        // Reorder mode only applies to alternate greetings; switching anywhere else
+        // discards the in-progress shuffle (nothing was written until 'Save New Order').
+        if (_reorderMode && f.Key != "Alternate Greetings") ExitReorderUi();
         LoadFieldIntoEditor(f);
         UpdateInfoBar(f);
     }
@@ -462,6 +465,7 @@ public partial class MainWindow : Window
         bool isNotes = f.Key == "Creator Notes";
         bool isMessage = f.Key is "First Message" or "Alternate Greetings" or "Group-Only Greetings";
         HtmlToggle.Visibility = (isNotes || isMessage) ? Visibility.Visible : Visibility.Collapsed;
+        ReorderBtn.Visibility = f.Key == "Alternate Greetings" ? Visibility.Visible : Visibility.Collapsed;
         HtmlPlainBtn.Content = isNotes ? "Plain Text" : "Edit";
         HtmlRenderedBtn.Content = isNotes ? "HTML" : "Display";
         HtmlPlainBtn.ToolTip = isNotes
@@ -487,6 +491,10 @@ public partial class MainWindow : Window
     /// which the user undoes with Ctrl+Z).</summary>
     private void SetEditorText(string text, bool undoable)
     {
+        // Assigning identical text would push a no-op entry onto the undo stack
+        // (e.g. leaving the reorder view when the pane already shows that greeting),
+        // which would later swallow the real Ctrl+Z.
+        if (Editor.Text == text) return;
         if (!undoable) { Editor.Text = text; return; }
         var doc = Editor.Document;
         doc.Replace(0, doc.TextLength, text);
@@ -798,9 +806,21 @@ public partial class MainWindow : Window
     {
         bool web = _htmlMode && !_webviewBroken;
         bool mini = _htmlMode && _webviewBroken;
-        Editor.Visibility = _htmlMode ? Visibility.Collapsed : Visibility.Visible;
-        HtmlViewer.Visibility = mini ? Visibility.Visible : Visibility.Collapsed;
-        HtmlWeb.Visibility = web ? Visibility.Visible : Visibility.Collapsed;
+        if (_reorderMode)
+        {
+            // The reorder list takes over the whole pane while reordering.
+            Editor.Visibility = Visibility.Collapsed;
+            HtmlViewer.Visibility = Visibility.Collapsed;
+            HtmlWeb.Visibility = Visibility.Collapsed;
+            OrderList.Visibility = Visibility.Visible;
+        }
+        else
+        {
+            Editor.Visibility = _htmlMode ? Visibility.Collapsed : Visibility.Visible;
+            HtmlViewer.Visibility = mini ? Visibility.Visible : Visibility.Collapsed;
+            HtmlWeb.Visibility = web ? Visibility.Visible : Visibility.Collapsed;
+            OrderList.Visibility = Visibility.Collapsed;
+        }
 
         var activeBg = new SolidColorBrush(Color.FromRgb(0x44, 0x48, 0x52));
         var idleBg = new SolidColorBrush(Colors.Transparent);
@@ -833,6 +853,199 @@ public partial class MainWindow : Window
     /// <summary>Structural card change (adding/deleting a greeting) recorded as ONE
     /// undo unit on AvalonEdit's stack, so a single Ctrl+Z / Edit-Undo removes or
     /// restores the whole list change including the pane.</summary>
+    // ------------------------------------------------- greeting reorder mode
+
+    private bool _reorderMode;
+    private System.Text.Json.Nodes.JsonNode? _reorderOriginal; // order when the mode opened
+    private List<string> _reorderItems = new();
+    private Point _orderDragStart;
+    private bool _orderDragArmed;
+    private bool _orderDragging;
+    private int _orderDragCurrent;
+
+    /// <summary>Toggles the drag-to-reorder view for the alternate greetings.
+    /// Nothing touches the card (not even pending edits) until 'Save New Order';
+    /// toggling off or switching fields discards the shuffle.</summary>
+    private void ReorderToggle_Click(object sender, RoutedEventArgs e)
+    {
+        if (_reorderMode)
+        {
+            ExitReorderUi();
+            if (_currentField is not null) LoadFieldIntoEditor(_currentField);
+            return;
+        }
+        if (_doc is null || _currentField?.Key != "Alternate Greetings") return;
+        var arr = GetGreetingArray(_currentField);
+        _reorderOriginal = arr.DeepClone();
+        _reorderItems = arr.Select(n => CardDocument.Text(n)).ToList();
+        _reorderMode = true;
+        GreetingNav.Visibility = Visibility.Collapsed;
+        ReorderNav.Visibility = Visibility.Visible;
+        ReorderBtn.Background = new SolidColorBrush(Colors.DarkSlateBlue);
+        ReorderBtn.Foreground = new SolidColorBrush(Colors.White);
+        BuildOrderList();
+        ApplyHtmlMode();
+    }
+
+    /// <summary>Leaves the reorder view without applying anything; the caller decides
+    /// whether the normal pane should be reloaded.</summary>
+    private void ExitReorderUi()
+    {
+        _reorderMode = false;
+        ReorderNav.Visibility = Visibility.Collapsed;
+        OrderList.Visibility = Visibility.Collapsed;
+        ReorderBtn.ClearValue(BackgroundProperty);
+        ReorderBtn.ClearValue(ForegroundProperty);
+    }
+
+    /// <summary>Rebuilds the drag list: position badge, one-line preview, char count.</summary>
+    private void BuildOrderList()
+    {
+        OrderList.Items.Clear();
+        var badgeFg = new SolidColorBrush(Color.FromRgb(0x38, 0xC6, 0xE6));
+        var textFg = new SolidColorBrush(Color.FromRgb(0xDD, 0xDD, 0xDD));
+        var dimFg = new SolidColorBrush(Color.FromRgb(0x80, 0x80, 0x80));
+        for (int i = 0; i < _reorderItems.Count; i++)
+        {
+            var s = _reorderItems[i];
+            var row = new Grid();
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(34) });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            var badge = new TextBlock
+            {
+                Text = (i + 1).ToString(),
+                Foreground = badgeFg,
+                FontWeight = FontWeights.SemiBold,
+                TextAlignment = TextAlignment.Right,
+                VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(0, 0, 10, 0),
+            };
+            var snip = new TextBlock
+            {
+                Text = s.Length == 0 ? "(empty greeting)" : CollapseWhitespace(s),
+                Foreground = s.Length == 0 ? dimFg : textFg,
+                TextTrimming = TextTrimming.CharacterEllipsis,
+                VerticalAlignment = VerticalAlignment.Center,
+                ToolTip = s,
+            };
+            var cnt = new TextBlock
+            {
+                Text = s.Length + " ch",
+                Foreground = dimFg,
+                VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(10, 0, 4, 0),
+            };
+            Grid.SetColumn(badge, 0);
+            Grid.SetColumn(snip, 1);
+            Grid.SetColumn(cnt, 2);
+            row.Children.Add(badge);
+            row.Children.Add(snip);
+            row.Children.Add(cnt);
+            OrderList.Items.Add(new ListBoxItem
+            {
+                Content = row,
+                Padding = new Thickness(8, 5, 8, 5),
+                Background = Brushes.Transparent,
+                BorderThickness = new Thickness(0),
+            });
+        }
+    }
+
+    private static string CollapseWhitespace(string s)
+    {
+        var t = s.Replace("\r", " ").Replace("\n", " ");
+        while (t.Contains("  ")) t = t.Replace("  ", " ");
+        return t.Length > 110 ? t.Substring(0, 110) + "…" : t;
+    }
+
+    /// <summary>Index of the row under a point in list coordinates, or -1.</summary>
+    private int OrderListIndexAt(Point p)
+    {
+        var dep = OrderList.InputHitTest(p) as DependencyObject;
+        while (dep is not null and not ListBoxItem) dep = VisualTreeHelper.GetParent(dep);
+        return dep is ListBoxItem item ? OrderList.Items.IndexOf(item) : -1;
+    }
+
+    private void OrderList_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        _orderDragStart = e.GetPosition(OrderList);
+        _orderDragArmed = true;
+        _orderDragging = false;
+    }
+
+    // Manual capture-based drag: WPF's OLE DragDrop.DoDragDrop does not reliably
+    // receive synthetic mouse input, so the row is moved live as the cursor crosses
+    // other rows while the list holds mouse capture.
+    private void OrderList_PreviewMouseMove(object sender, MouseEventArgs e)
+    {
+        if (!_orderDragArmed) return;
+        var pos = e.GetPosition(OrderList);
+        if (!_orderDragging)
+        {
+            if (e.LeftButton != MouseButtonState.Pressed) return;
+            if (Math.Abs(pos.X - _orderDragStart.X) < SystemParameters.MinimumHorizontalDragDistance &&
+                Math.Abs(pos.Y - _orderDragStart.Y) < SystemParameters.MinimumVerticalDragDistance) return;
+            int from = OrderListIndexAt(_orderDragStart);
+            if (from < 0 || from >= _reorderItems.Count) return;
+            _orderDragging = true;
+            _orderDragCurrent = from;
+            OrderList.CaptureMouse();
+            e.Handled = true;
+            return;
+        }
+        if (e.LeftButton != MouseButtonState.Pressed) return;
+        int idx = OrderListIndexAt(pos);
+        if (idx < 0 || idx == _orderDragCurrent || idx >= _reorderItems.Count) return;
+        var s = _reorderItems[_orderDragCurrent];
+        _reorderItems.RemoveAt(_orderDragCurrent);
+        _reorderItems.Insert(idx, s);
+        _orderDragCurrent = idx;
+        BuildOrderList(); // badges renumber live; capture lives on the List, survives rebuild
+        e.Handled = true;
+    }
+
+    private void OrderList_PreviewMouseLeftButtonUp(object sender, MouseButtonEventArgs e)
+    {
+        if (_orderDragging)
+        {
+            _orderDragging = false;
+            OrderList.ReleaseMouseCapture();
+            e.Handled = true;
+        }
+        _orderDragArmed = false;
+    }
+
+    /// <summary>Restores the order the mode opened with. Touches nothing on the card.</summary>
+    private void ResetOrder_Click(object sender, RoutedEventArgs e)
+    {
+        if (_reorderOriginal is null) return;
+        _reorderItems = (_reorderOriginal as JsonArray ?? new JsonArray())
+            .Select(n => CardDocument.Text(n)).ToList();
+        BuildOrderList();
+    }
+
+    /// <summary>Applies the dragged order as one undoable unit (same mechanism as
+    /// add/delete): the structural op and the pane switch share a single Ctrl+Z.</summary>
+    private void SaveNewOrder_Click(object sender, RoutedEventArgs e)
+    {
+        if (_doc is null || _currentField?.Key != "Alternate Greetings") return;
+        var real = "alternate_greetings";
+        var before = (_reorderOriginal ?? new JsonArray()).DeepClone();
+        var arr = new JsonArray();
+        foreach (var s in _reorderItems) arr.Add(JsonValue.Create(s));
+        _doc.Data[real] = arr;
+        var stack = Editor.Document.UndoStack;
+        stack.StartUndoGroup();
+        stack.Push(new GreetingListOp(this, real, 0, before, arr.DeepClone()));
+        ExitReorderUi();
+        LoadFieldIntoEditor(_currentField, undoable: true);
+        stack.EndUndoGroup();
+        _greetingIndex = 0;
+        UpdateStatus();
+        StatusText.Text = $"Greeting order saved ({_reorderItems.Count} greetings) — Save the card to write it to disk — {StateLine()}";
+    }
+
     private sealed class GreetingListOp : ICSharpCode.AvalonEdit.Document.IUndoableOperation
     {
         private readonly MainWindow _w;
@@ -859,6 +1072,16 @@ public partial class MainWindow : Window
     private void ApplyGreetingSnapshot(string real, System.Text.Json.Nodes.JsonNode snapshot, int index)
     {
         if (_doc is null || _currentField is null) return;
+        // An undo/redo of a reorder that happened while the reorder view was open must
+        // leave it; visibility changes are safe inside undo traversal (no document edits).
+        if (_reorderMode)
+        {
+            _reorderMode = false;
+            ReorderNav.Visibility = Visibility.Collapsed;
+            GreetingNav.Visibility = Visibility.Visible;
+            ReorderBtn.ClearValue(BackgroundProperty);
+            ReorderBtn.ClearValue(ForegroundProperty);
+        }
         _doc.Data[real] = snapshot.DeepClone();
         _greetings = (_doc.Data[real] as JsonArray ?? new JsonArray()).Select(n => CardDocument.Text(n)).ToList();
         _greetingIndex = Math.Min(index, Math.Max(0, _greetings.Count - 1));

@@ -210,6 +210,11 @@
                                     Background="Transparent" Foreground="#FFCCCCCC"
                                     BorderBrush="#FF3C3F44" BorderThickness="1" Click="HtmlRendered_Click"
                                     ToolTip="Render this field's HTML (read-only preview)"/>
+                            <Button x:Name="ReorderBtn" Content="Reorder Greetings" Padding="12,3" Margin="28,0,0,0"
+                                    Background="Transparent" Foreground="#FFCCCCCC"
+                                    BorderBrush="#FF3C3F44" BorderThickness="1" Click="ReorderToggle_Click"
+                                    Visibility="Collapsed"
+                                    ToolTip="Open the drag-to-reorder view for the alternate greetings. Nothing changes until 'Save New Order' is clicked."/>
                         </StackPanel>
                     </StackPanel>
                 </Border>
@@ -243,6 +248,20 @@
                     </Grid>
                 </Border>
 
+                <!-- Reorder bar (replaces the greeting navigator while reordering) -->
+                <Border x:Name="ReorderNav" DockPanel.Dock="Top" Visibility="Collapsed"
+                        Background="#FF2B2D31" BorderBrush="#FF3C3F44" BorderThickness="1"
+                        CornerRadius="4" Padding="8,4" Margin="0,0,0,4">
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+                        <Button x:Name="ResetOrderBtn" Content="Reset Order" Padding="14,4" Margin="0,0,10,0"
+                                Click="ResetOrder_Click"
+                                ToolTip="Put the greetings back in the order they had when Reorder Greetings was opened"/>
+                        <Button x:Name="SaveOrderBtn" Content="Save New Order" Padding="14,4"
+                                Click="SaveNewOrder_Click"
+                                ToolTip="Apply the dragged order to the card (the card file still only changes when you Save the card)"/>
+                    </StackPanel>
+                </Border>
+
                 <Grid>
                     <avalonedit:TextEditor x:Name="Editor"
                                            ShowLineNumbers="True"
@@ -255,6 +274,15 @@
                                               VerticalScrollBarVisibility="Auto"
                                               HorizontalScrollBarVisibility="Auto"/>
                     <wv2:WebView2 x:Name="HtmlWeb" Visibility="Collapsed"/>
+                    <ListBox x:Name="OrderList" Visibility="Collapsed"
+                             Background="#FF141517" Foreground="#FFDDDDDD"
+                             BorderBrush="#FF3C3F44" BorderThickness="1"
+                             ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                             ScrollViewer.VerticalScrollBarVisibility="Auto"
+                             PreviewMouseLeftButtonDown="OrderList_PreviewMouseLeftButtonDown"
+                             PreviewMouseMove="OrderList_PreviewMouseMove"
+                             PreviewMouseLeftButtonUp="OrderList_PreviewMouseLeftButtonUp"
+                             ToolTip="Drag a greeting onto another to move it. Use Reset Order or Save New Order to finish."/>
                 </Grid>
             </DockPanel>
 
