@@ -79,6 +79,7 @@ public partial class MainWindow : Window
         _dirty = paneDirty ||
                  (_doc is not null && _savedRoot is not null && !JsonNode.DeepEquals(_doc.Root, _savedRoot));
         CardPathText.Text = _doc?.SourcePath ?? "";
+        CardPathText.ToolTip = _doc?.SourcePath; // full path on hover even when trimmed
         if (_doc is null) { StatusText.Text = "Open a card to begin (File → Open, Ctrl+O)"; return; }
         StatusText.Text = StateLine();
     }
@@ -2036,6 +2037,24 @@ public partial class MainWindow : Window
     }
 
     private void SelPageNav_SizeChanged(object sender, SizeChangedEventArgs e) => UpdateSearchStats();
+
+    /// <summary>Right-click on the status-bar path: reveal the card file
+    /// (selected) in Windows Explorer.</summary>
+    private void CardPathOpenInExplorer_Click(object sender, RoutedEventArgs e)
+    {
+        if (_doc?.SourcePath is not string path) return;
+        try
+        {
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("explorer.exe", $"/select,\"{path}\"")
+            {
+                UseShellExecute = true,
+            });
+        }
+        catch (Exception ex)
+        {
+            StatusText.Text = $"Could not open Explorer: {ex.Message}";
+        }
+    }
 
     private void SortChanged(object sender, SelectionChangedEventArgs e)
     {

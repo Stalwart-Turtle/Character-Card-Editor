@@ -117,7 +117,13 @@
                 </Grid.ColumnDefinitions>
                 <TextBlock x:Name="CardPathText" Grid.Column="0" VerticalAlignment="Center"
                            Visibility="Visible" Foreground="#FFC9CCD1" MaxWidth="520"
-                           TextTrimming="CharacterEllipsis" Text=""/>
+                           TextTrimming="CharacterEllipsis" TextDecorations="Underline" Text="">
+                    <TextBlock.ContextMenu>
+                        <ContextMenu>
+                            <MenuItem Header="Open file in explorer" Click="CardPathOpenInExplorer_Click"/>
+                        </ContextMenu>
+                    </TextBlock.ContextMenu>
+                </TextBlock>
                 <StackPanel x:Name="SelNavLeft" Orientation="Horizontal" Visibility="Collapsed"
                             VerticalAlignment="Center">
                     <TextBlock Text="Cards per page:" VerticalAlignment="Center" Margin="0,0,6,0"
