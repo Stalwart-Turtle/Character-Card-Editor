@@ -519,6 +519,15 @@ public static class CardFile
         clone["spec_version"] = "2.0";
         if (clone["data"] is not JsonObject d) return clone;
 
+        // Hybrid cards carry v1-era top-level fields beside data{}. The v2
+        // envelope is spec/spec_version/data only: dropping the duplicates
+        // keeps ST's v2 loader from comparing two layers that may disagree
+        // (e.g. after media localization rewrote data{} but not the legacy
+        // top-level copies) and from printing 'Spec v2 data mismatch' noise.
+        foreach (var kv in clone.ToList())
+            if (kv.Key is not ("spec" or "spec_version" or "data"))
+                clone.Remove(kv.Key);
+
         // v3-only fields go to extensions.ccv3 so nothing is destroyed.
         var v3only = new[] { "assets", "nickname", "creator_notes_multilingual", "source",
                              "group_only_greetings", "creation_date", "modification_date" };

@@ -144,6 +144,9 @@ Built with **.NET 8 / WPF** and [AvalonEdit](https://github.com/icsharpcode/Aval
 - **Convert** between v2 and v3. Converting v3→v2 stashes v3-only fields under
   `data.extensions.ccv3` instead of destroying them; saving a v3 card as PNG
   additionally writes a `chara` backfill chunk so v2-only frontends can read it.
+  The backfill is a clean v2 envelope (spec/spec_version/data only) — hybrid
+  cards' v1-era top-level duplicates are dropped from it, so ST never compares
+  two disagreeing layers and prints 'Spec v2 data mismatch' warnings.
 - **Nothing is written until you Save** (Ctrl+S). Edits live in a working copy
   that keeps every field and the Raw JSON view in agreement; **Edit → Revert
   field edit** restores the current field to its value at load time (undoable
