@@ -291,6 +291,11 @@ public partial class MainWindow : Window
             WriteDoc(_doc, _doc.SourcePath);
             _savedRoot = _doc.Root.DeepClone();
             PendingEdits.Remove(_doc.SourcePath); // committed — no pending copy needed
+            // The save may have mutated Root (spec defaults, legacy-mirror sync);
+            // reload the pane from it so the pane, _lastLoadedText and Root agree.
+            // Without this the next commit (field switch, close) would re-parse a
+            // STALE pane and roll the working copy back to the pre-save content.
+            if (_currentField is not null) LoadFieldIntoEditor(_currentField);
             UpdateStatus();
             StatusText.Text = $"Saved {_doc.SourcePath} — {StateLine()}";
             RefreshSelectionGalleryIfVisible(); // pending entry gone — drop the yellow border in place
@@ -3011,6 +3016,7 @@ public partial class MainWindow : Window
             {
                 _suppressDirty = true;
                 Editor.Text = FieldModel.ValueText(_doc, _currentField);
+                _lastLoadedText = Editor.Text;
                 _suppressDirty = false;
             }
             FlushPendingEdits();
