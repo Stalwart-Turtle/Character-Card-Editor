@@ -115,6 +115,9 @@
                     <ColumnDefinition Width="Auto"/>
                     <ColumnDefinition Width="Auto"/>
                 </Grid.ColumnDefinitions>
+                <TextBlock x:Name="CardPathText" Grid.Column="0" VerticalAlignment="Center"
+                           Visibility="Visible" Foreground="#FFC9CCD1" MaxWidth="520"
+                           TextTrimming="CharacterEllipsis" Text=""/>
                 <StackPanel x:Name="SelNavLeft" Orientation="Horizontal" Visibility="Collapsed"
                             VerticalAlignment="Center">
                     <TextBlock Text="Cards per page:" VerticalAlignment="Center" Margin="0,0,6,0"

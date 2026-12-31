@@ -78,6 +78,7 @@ public partial class MainWindow : Window
         var paneDirty = _doc is not null && _currentField is not null && Editor.Text != _lastLoadedText;
         _dirty = paneDirty ||
                  (_doc is not null && _savedRoot is not null && !JsonNode.DeepEquals(_doc.Root, _savedRoot));
+        CardPathText.Text = _doc?.SourcePath ?? "";
         if (_doc is null) { StatusText.Text = "Open a card to begin (File → Open, Ctrl+O)"; return; }
         StatusText.Text = StateLine();
     }
@@ -1451,6 +1452,8 @@ public partial class MainWindow : Window
         SelNavLeft.Visibility = sel ? Visibility.Visible : Visibility.Collapsed;
         SelPageNav.Visibility = sel ? Visibility.Visible : Visibility.Collapsed;
         SelDirText.Visibility = sel ? Visibility.Visible : Visibility.Collapsed;
+        // The idle 'N cards total' readout belongs to Selection mode only.
+        CardPathText.Visibility = sel ? Visibility.Collapsed : Visibility.Visible;
         // Selection mode navigates by double-click/right-click; the generic
         // status line is not meaningful there.
         StatusText.Visibility = sel ? Visibility.Collapsed : Visibility.Visible;
@@ -1469,6 +1472,7 @@ public partial class MainWindow : Window
             ExtractionNote.Visibility = Visibility.Visible;
         }
         if (sel) _ = EnterSelectionAsync();
+        else UpdateSearchStats(); // leaving Selection hides the idle total readout
     }
 
     private async void ExtractMedia_Click(object sender, RoutedEventArgs e)
