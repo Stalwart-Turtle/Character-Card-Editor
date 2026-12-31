@@ -967,34 +967,37 @@ public partial class MainWindow : Window
             row.Children.Add(orig);
             row.Children.Add(snip);
             row.Children.Add(cnt);
+            // Visual group marker every 10 positions: a 2px line in the row-text
+            // color under the 10th/20th/… row. Rows drag freely above/below it.
+            UIElement rowContent = row;
+            if ((i + 1) % 10 == 0 && (i + 1) < _reorderItems.Count)
+            {
+                rowContent = new Border
+                {
+                    BorderBrush = sepBrush,
+                    BorderThickness = new Thickness(0, 0, 0, 2),
+                    Child = row,
+                };
+            }
             OrderList.Items.Add(new ListBoxItem
             {
-                Content = row,
+                Content = rowContent,
                 Tag = i,
                 Padding = new Thickness(8, 5, 8, 5),
                 Background = Brushes.Transparent,
                 BorderThickness = new Thickness(0),
             });
-            // Visual group marker every 10 positions; rows drag freely above/below it.
-            if ((i + 1) % 10 == 0 && (i + 1) < _reorderItems.Count)
-            {
-                OrderList.Items.Add(new Border
-                {
-                    Height = 1,
-                    Background = sepBrush,
-                    Margin = new Thickness(8, 6, 8, 6),
-                    IsHitTestVisible = false,
-                });
-            }
         }
     }
 
-    /// <summary>Tooltip text: collapse whitespace, cap length so the box stays small.</summary>
+    /// <summary>Tooltip text: collapse whitespace (no length cap - the box caps itself)
+    /// so the whole greeting shows, clipped by MaxHeight when very long.</summary>
     private static string TruncateForTip(string s)
     {
         if (s.Length == 0) return "(empty greeting)";
-        var t = CollapseWhitespace(s);
-        return t.Length > 1000 ? t.Substring(0, 1000) + "…" : t;
+        var t = s.Replace("\r", " ").Replace("\n", " ");
+        while (t.Contains("  ")) t = t.Replace("  ", " ");
+        return t.Length > 4000 ? t.Substring(0, 4000) + "…" : t;
     }
 
     private static string CollapseWhitespace(string s)
