@@ -968,10 +968,13 @@ public partial class MainWindow : Window
             row.Children.Add(snip);
             row.Children.Add(cnt);
             // Visual group marker every 10 positions: a 2px line in the row-text
-            // color under the 10th/20th/… row. Rows drag freely above/below it.
+            // color centered in the gap between rows (space above and below equal),
+            // so it reads as a separator and not an underline on the row above.
             UIElement rowContent = row;
-            if ((i + 1) % 10 == 0 && (i + 1) < _reorderItems.Count)
+            bool sep = (i + 1) % 10 == 0 && (i + 1) < _reorderItems.Count;
+            if (sep)
             {
+                row.Margin = new Thickness(0, 0, 0, 10); // balance the gap so the line reads centered between rows
                 rowContent = new Border
                 {
                     BorderBrush = sepBrush,
@@ -983,7 +986,8 @@ public partial class MainWindow : Window
             {
                 Content = rowContent,
                 Tag = i,
-                Padding = new Thickness(8, 5, 8, 5),
+                // separator row drops its bottom padding so the line sits centered
+                Padding = sep ? new Thickness(8, 5, 8, 0) : new Thickness(8, 5, 8, 5),
                 Background = Brushes.Transparent,
                 BorderThickness = new Thickness(0),
             });
