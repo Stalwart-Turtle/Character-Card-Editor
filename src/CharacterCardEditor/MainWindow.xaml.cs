@@ -909,7 +909,8 @@ public partial class MainWindow : Window
         var badgeFg = new SolidColorBrush(Color.FromRgb(0x38, 0xC6, 0xE6));
         var textFg = new SolidColorBrush(Color.FromRgb(0xDD, 0xDD, 0xDD));
         var dimFg = new SolidColorBrush(Color.FromRgb(0x80, 0x80, 0x80));
-        var sepBrush = new SolidColorBrush(Color.FromRgb(0x3C, 0x3F, 0x44));
+        // Same color as the row text so the group marker actually reads as a line.
+        var sepBrush = new SolidColorBrush(Color.FromRgb(0xDD, 0xDD, 0xDD));
         for (int i = 0; i < _reorderItems.Count; i++)
         {
             var s = _reorderItems[i];
@@ -947,8 +948,8 @@ public partial class MainWindow : Window
             {
                 Text = TruncateForTip(s),
                 TextWrapping = TextWrapping.Wrap,
-                MaxWidth = 320,
-                MaxHeight = 200,
+                MaxWidth = 640,
+                MaxHeight = 220,
             };
             snip.ToolTip = tip;
             var cnt = new TextBlock
@@ -993,7 +994,7 @@ public partial class MainWindow : Window
     {
         if (s.Length == 0) return "(empty greeting)";
         var t = CollapseWhitespace(s);
-        return t.Length > 380 ? t.Substring(0, 380) + "…" : t;
+        return t.Length > 1000 ? t.Substring(0, 1000) + "…" : t;
     }
 
     private static string CollapseWhitespace(string s)
