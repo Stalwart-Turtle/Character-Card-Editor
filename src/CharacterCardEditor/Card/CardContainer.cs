@@ -150,6 +150,33 @@ public static class CardFile
         return root;
     }
 
+    /// <summary>Reads a plain image PNG — no card chunk required — and returns
+    /// its image chunks (IHDR/IDAT). Used when an avatar image is picked for a
+    /// brand-new card: the JSON side is generated, so only the pixels matter.</summary>
+    public static List<PngChunk> ReadImageChunks(string path)
+    {
+        var bytes = File.ReadAllBytes(path);
+        if (bytes.Length < 8 || !bytes.AsSpan(0, 8).SequenceEqual(
+                new byte[] { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A }))
+            throw new InvalidDataException("The selected file is not a PNG image.");
+
+        var chunks = new List<PngChunk>();
+        var pos = 8;
+        while (pos + 8 <= bytes.Length)
+        {
+            var len = BinaryPrimitives.ReadInt32BigEndian(bytes.AsSpan(pos, 4));
+            var type = Encoding.ASCII.GetString(bytes, pos + 4, 4);
+            var bodyStart = pos + 8;
+            if (len < 0 || bodyStart + len + 4 > bytes.Length) break;
+            if (type == "IHDR" || type == "IDAT")
+                chunks.Add(new PngChunk { Type = type, Body = bytes[bodyStart..(bodyStart + len)] });
+            pos = bodyStart + len + 4; // skip CRC
+        }
+        if (!chunks.Any(c => c.Type == "IHDR"))
+            throw new InvalidDataException("The selected file is not a readable PNG image.");
+        return chunks;
+    }
+
     // --- PNG ----------------------------------------------------------------
 
     public static CardDocument LoadPng(string path, byte[] bytes)

@@ -362,12 +362,12 @@ public partial class MainWindow : Window
         string? avatar = AskAvatarPath();
         if (avatar is null) return;
 
-        CardDocument src;
+        // Avatar pick is IMAGE-ONLY: any plain PNG works, card data not required.
+        // The JSON side is generated from the chosen spec version below.
+        List<PngChunk> imageChunks;
         try
         {
-            var bytes = File.ReadAllBytes(avatar);
-            src = CardFile.LoadPng(avatar, bytes);
-            if (!src.HasImage) throw new InvalidDataException("The picked file is not a readable PNG image.");
+            imageChunks = CardFile.ReadImageChunks(avatar);
         }
         catch (Exception ex)
         {
@@ -386,16 +386,14 @@ public partial class MainWindow : Window
         };
         if (sfd.ShowDialog(this) != true) return;
 
-        // The avatar becomes the card image: carry the picked file's image
-        // chunks (IHDR/IDAT) over; SavePng writes them ahead of the card chunk.
+        // The avatar becomes the card image: SavePng writes the IHDR/IDAT
+        // chunks ahead of the freshly generated card chunk.
         var doc = new CardDocument
         {
             Format = CardFormat.Png,
             Root = CardFile.NewCardRoot(spec == NewCardSpec.V3, name),
         };
-        foreach (var c in src.AllChunks)
-            if (c.Type is "IHDR" or "IDAT")
-                doc.AllChunks.Add(c);
+        doc.AllChunks.AddRange(imageChunks);
         try
         {
             WriteDoc(doc, sfd.FileName);
