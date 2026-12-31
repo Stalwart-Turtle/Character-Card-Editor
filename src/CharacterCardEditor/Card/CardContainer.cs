@@ -110,6 +110,46 @@ public static class CardFile
         return LoadJson(path, bytes);
     }
 
+    /// <summary>Minimal fresh card for the 'New Character Card' flow: only the
+    /// name is filled, every other field at its spec default (empty string /
+    /// empty array / empty extensions). v3 adds the v3-typical fields
+    /// (group_only_greetings, source, creation/modification dates).</summary>
+    public static JsonNode NewCardRoot(bool v3, string name)
+    {
+        var data = new JsonObject
+        {
+            ["name"] = name,
+            ["description"] = "",
+            ["personality"] = "",
+            ["scenario"] = "",
+            ["first_mes"] = "",
+            ["mes_example"] = "",
+            ["creator_notes"] = "",
+            ["system_prompt"] = "",
+            ["post_history_instructions"] = "",
+            ["tags"] = new JsonArray(),
+            ["alternate_greetings"] = new JsonArray(),
+            ["creator"] = "",
+            ["character_version"] = "",
+            ["extensions"] = new JsonObject(),
+        };
+        var root = new JsonObject
+        {
+            ["spec"] = v3 ? "chara_card_v3" : "chara_card_v2",
+            ["spec_version"] = v3 ? "3.0" : "2.0",
+            ["data"] = data,
+        };
+        if (v3)
+        {
+            data["group_only_greetings"] = new JsonArray();
+            data["source"] = new JsonArray();
+            long now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+            data["creation_date"] = now;
+            data["modification_date"] = now;
+        }
+        return root;
+    }
+
     // --- PNG ----------------------------------------------------------------
 
     public static CardDocument LoadPng(string path, byte[] bytes)

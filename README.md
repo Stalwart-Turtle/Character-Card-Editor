@@ -9,6 +9,10 @@ Built with **.NET 8 / WPF** and [AvalonEdit](https://github.com/icsharpcode/Aval
 
 - **Loads** character cards from PNG (with `chara` / `ccv3` tEXt chunks),
   CHARX (`.charx` zip) and plain `.json` files.
+- **Creates** minimal character cards: File → *New Character Card…* walks you
+  through version (v2 or v3), card name, an avatar PNG and a save location;
+  the card then exists with only the name filled and everything else empty,
+  and opens in Edit mode ready to fill in. Every step is cancellable.
 - **Detects the spec automatically** — `chara_card_v2` (v2) or `chara_card_v3` (v3)
   — by the `spec` field, never by guessing from fields.
 - **Edits every field** through buttons down the left side: Raw JSON, Name

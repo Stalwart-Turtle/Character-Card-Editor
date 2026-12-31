@@ -343,6 +343,170 @@ public partial class MainWindow : Window
             CardFile.SaveJson(doc, path);
     }
 
+    // ================= File → New Character Card =================
+
+    private enum NewCardSpec { V2, V3, Cancel }
+
+    /// <summary>File → New Character Card: pick a spec version, a name, an
+    /// avatar PNG and a save location, then the card exists as a minimal
+    /// v2/v3 PNG card (name filled, everything else empty) and opens in Edit
+    /// mode for filling in. Any Cancel aborts the whole flow.</summary>
+    private void NewCard_Click(object sender, RoutedEventArgs e)
+    {
+        var spec = AskNewCardVersion();
+        if (spec == NewCardSpec.Cancel) return;
+
+        string? name = AskNewCardName();
+        if (name is null) return;
+
+        string? avatar = AskAvatarPath();
+        if (avatar is null) return;
+
+        CardDocument src;
+        try
+        {
+            var bytes = File.ReadAllBytes(avatar);
+            src = CardFile.LoadPng(avatar, bytes);
+            if (!src.HasImage) throw new InvalidDataException("The picked file is not a readable PNG image.");
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(this, $"Could not read the character PNG:\n{ex.Message}",
+                "New Character Card", MessageBoxButton.OK, MessageBoxImage.Error);
+            return;
+        }
+
+        var sfd = new Microsoft.Win32.SaveFileDialog
+        {
+            Title = "Save new character card as",
+            Filter = string.Join("|", CardFile.SaveFilters),
+            FilterIndex = 1,
+            FileName = SanitizePrefix(name) + ".png",
+            InitialDirectory = Path.GetDirectoryName(avatar) ?? "",
+        };
+        if (sfd.ShowDialog(this) != true) return;
+
+        // The avatar becomes the card image: carry the picked file's image
+        // chunks (IHDR/IDAT) over; SavePng writes them ahead of the card chunk.
+        var doc = new CardDocument
+        {
+            Format = CardFormat.Png,
+            Root = CardFile.NewCardRoot(spec == NewCardSpec.V3, name),
+        };
+        foreach (var c in src.AllChunks)
+            if (c.Type is "IHDR" or "IDAT")
+                doc.AllChunks.Add(c);
+        try
+        {
+            WriteDoc(doc, sfd.FileName);
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(this, $"Saving the new card failed:\n{ex.Message}",
+                "New Character Card", MessageBoxButton.OK, MessageBoxImage.Error);
+            return;
+        }
+        OpenCard(sfd.FileName);
+    }
+
+    private NewCardSpec AskNewCardVersion()
+    {
+        var result = NewCardSpec.Cancel;
+        var dlg = new Window
+        {
+            Title = "New Character Card",
+            Width = 560, Height = 250,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            Owner = this,
+            ResizeMode = ResizeMode.NoResize,
+            Background = System.Windows.Media.Brushes.White,
+        };
+        var panel = new StackPanel { Margin = new Thickness(14) };
+        panel.Children.Add(new TextBlock
+        {
+            Text = "Create a new character card (avatar image, name filled, " +
+                   "everything else empty — fill the rest in afterwards).",
+            TextWrapping = TextWrapping.Wrap,
+        });
+        panel.Children.Add(new TextBlock
+        {
+            Margin = new Thickness(0, 8, 0, 0),
+            Text = "v2 — supported by every roleplay frontend (recommended).\n" +
+                   "v3 — latest spec: group-only greetings, assets, multilingual notes.\n" +
+                   "Cancel — abort.",
+            TextWrapping = TextWrapping.Wrap,
+        });
+        var buttons = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            HorizontalAlignment = HorizontalAlignment.Right,
+            Margin = new Thickness(0, 14, 0, 0),
+        };
+        var v2Btn = new Button { Content = "v2 Card", IsDefault = true, Padding = new Thickness(14, 4, 14, 4), Margin = new Thickness(0, 0, 6, 0) };
+        var v3Btn = new Button { Content = "v3 Card", Padding = new Thickness(14, 4, 14, 4), Margin = new Thickness(0, 0, 6, 0) };
+        var cancelBtn = new Button { Content = "Cancel", IsCancel = true, Padding = new Thickness(14, 4, 14, 4) };
+        v2Btn.Click += (_, _) => { result = NewCardSpec.V2; dlg.DialogResult = true; };
+        v3Btn.Click += (_, _) => { result = NewCardSpec.V3; dlg.DialogResult = true; };
+        buttons.Children.Add(v2Btn);
+        buttons.Children.Add(v3Btn);
+        buttons.Children.Add(cancelBtn);
+        panel.Children.Add(buttons);
+        dlg.Content = panel;
+        return dlg.ShowDialog() == true ? result : NewCardSpec.Cancel;
+    }
+
+    /// <summary>Ask for the card name; OK stays disabled until it is non-empty.</summary>
+    private string? AskNewCardName()
+    {
+        string? result = null;
+        var dlg = new Window
+        {
+            Title = "New Character Card",
+            Width = 440, Height = 170,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            Owner = this,
+            ResizeMode = ResizeMode.NoResize,
+            Background = System.Windows.Media.Brushes.White,
+        };
+        var panel = new StackPanel { Margin = new Thickness(14) };
+        panel.Children.Add(new TextBlock
+        {
+            Text = "Card name (goes into the name field and drives {{char}} substitution):",
+        });
+        var box = new TextBox
+        {
+            Margin = new Thickness(0, 8, 0, 12),
+            FontSize = 14,
+            Padding = new Thickness(4),
+        };
+        panel.Children.Add(box);
+        var buttons = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            HorizontalAlignment = HorizontalAlignment.Right,
+        };
+        var ok = new Button { Content = "OK", Width = 80, IsDefault = true, Margin = new Thickness(0, 0, 8, 0), IsEnabled = false };
+        var cancel = new Button { Content = "Cancel", Width = 80, IsCancel = true };
+        buttons.Children.Add(ok);
+        buttons.Children.Add(cancel);
+        panel.Children.Add(buttons);
+        dlg.Content = panel;
+        box.TextChanged += (_, _) => ok.IsEnabled = !string.IsNullOrWhiteSpace(box.Text);
+        ok.Click += (_, _) => { result = box.Text.Trim(); dlg.Close(); };
+        dlg.ShowDialog();
+        return result;
+    }
+
+    private string? AskAvatarPath()
+    {
+        var ofd = new Microsoft.Win32.OpenFileDialog
+        {
+            Title = "Choose the character PNG",
+            Filter = "PNG images (*.png)|*.png|All files (*.*)|*.*",
+        };
+        return ofd.ShowDialog(this) == true ? ofd.FileName : null;
+    }
+
     private void Exit_Click(object sender, RoutedEventArgs e) => Close();
 
     // ================= Preview =================
