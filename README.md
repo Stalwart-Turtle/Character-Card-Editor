@@ -5,6 +5,11 @@ embedded JSON used by SillyTavern, Agnai, Risu and other frontends.
 
 Built with **.NET 8 / WPF** and [AvalonEdit](https://github.com/icsharpcode/AvalonEdit).
 
+The UI uses a **Midnight Lavender** dark theme: background `#11131B`, sidebar and
+status bar `#191C27`, panels `#202430`, borders `#34394A`, primary text `#E8EAF4`,
+accent `#B5A5FF` (selection highlight, active toggles). Save-state colours stay
+as approved: green `#90EE90` in sync, yellow `#FFD700` uncommitted edits.
+
 ## What it does
 
 - **Loads** character cards from PNG (with `chara` / `ccv3` tEXt chunks),

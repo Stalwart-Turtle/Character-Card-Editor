@@ -122,7 +122,7 @@ public static class STRenderer
             <meta charset="utf-8">
             <style>
               body { background:#1E1F22; color:#DDDDDD; margin:0;
-                     font-family:'Segoe UI', system-ui, sans-serif; font-size:15px; line-height:1.55; }
+                     font-family:'Segoe UI', system-ui, sans-serif; font-size:17px; line-height:1.55; }
               #mes_text { padding:14px 18px; max-width:980px; word-wrap:break-word; }
               #mes_text a { color:#7DA7F9; }
               #mes_text code { background:#141517; padding:2px 5px; border-radius:4px;

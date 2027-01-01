@@ -76,7 +76,8 @@ public partial class MainWindow : Window
         // working copy differs from the last saved state.
         // Before any field is selected the pane holds no user text, so it must
         // not count as an edit (a freshly opened card is not "uncommitted").
-        var paneDirty = _doc is not null && _currentField is not null && Editor.Text != _lastLoadedText;
+        var paneText = _currentField?.Key == "Name" ? NameBox.Text : Editor.Text;
+        var paneDirty = _doc is not null && _currentField is not null && paneText != _lastLoadedText;
         _dirty = paneDirty ||
                  (_doc is not null && _savedRoot is not null && !JsonNode.DeepEquals(_doc.Root, _savedRoot));
         // The pending store is a write-behind mirror; the in-memory state is the
@@ -111,7 +112,7 @@ public partial class MainWindow : Window
     private static readonly System.Windows.Media.Brush StatusDirtyBrush =
         new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(0xFF, 0xD7, 0x00));
     private static readonly System.Windows.Media.Brush StatusDefaultBrush =
-        new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(0xC9, 0xCC, 0xD1));
+        new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(0x8F, 0x96, 0xAD));
 
     /// <summary>Shows the persistent save-state sentence (colored green/yellow),
     /// optionally preceded by a transient result line.</summary>
@@ -143,7 +144,8 @@ public partial class MainWindow : Window
         if (_doc?.SourcePath is null || !_dirty) return;
         try
         {
-            PendingEdits.Set(_doc.SourcePath, _doc.Root.DeepClone(), Editor.Text, _currentField?.Key ?? "");
+            var pane = _currentField?.Key == "Name" ? NameBox.Text : Editor.Text;
+            PendingEdits.Set(_doc.SourcePath, _doc.Root.DeepClone(), pane, _currentField?.Key ?? "");
         }
         catch
         {
@@ -190,7 +192,8 @@ public partial class MainWindow : Window
                 if (FieldModel.Visible(_doc).FirstOrDefault(x => x.Key == fieldKey) is FieldDef pf)
                 {
                     SelectField(pf);
-                    Editor.Text = paneText; // fires TextChanged -> dirty
+                    if (pf.Key == "Name") NameBox.Text = paneText;
+                    else Editor.Text = paneText; // fires TextChanged -> dirty
                     _lastLoadedText = paneText; // restored pane text is not an edit
                 }
             }
@@ -462,7 +465,7 @@ public partial class MainWindow : Window
             WindowStartupLocation = WindowStartupLocation.CenterOwner,
             Owner = this,
             ResizeMode = ResizeMode.NoResize,
-            Background = System.Windows.Media.Brushes.White,
+            Background = Theme.Bg,
         };
         var panel = new StackPanel { Margin = new Thickness(14) };
         panel.Children.Add(new TextBlock
@@ -509,7 +512,7 @@ public partial class MainWindow : Window
             WindowStartupLocation = WindowStartupLocation.CenterOwner,
             Owner = this,
             ResizeMode = ResizeMode.NoResize,
-            Background = System.Windows.Media.Brushes.White,
+            Background = Theme.Bg,
         };
         var panel = new StackPanel { Margin = new Thickness(14) };
         panel.Children.Add(new TextBlock
@@ -579,46 +582,29 @@ public partial class MainWindow : Window
 
     // ================= Field buttons =================
 
+    private bool _suppressList;
+
     private void BuildFieldButtons()
     {
-        FieldButtons.Children.Clear();
-        if (_doc is null) return;
-
-        foreach (var f in FieldModel.Visible(_doc))
-        {
-            var btn = new Button
-            {
-                // A TextBlock (not a bare string) as content: WPF renders string
-                // content through AccessText, which eats underscores as access-key
-                // mnemonics (creation_date displayed as creationdate with a stray
-                // underline). Field labels keep their underscores this way.
-                Content = new TextBlock { Text = f.Label, TextWrapping = TextWrapping.Wrap },
-                Style = (Style)Resources["FieldButton"],
-                Tag = f,
-            };
-            btn.Click += FieldButton_Click;
-            if (f.Key == "Name")
-                btn.Content = "Name  (rename…)";
-            FieldButtons.Children.Add(btn);
-        }
+        _suppressList = true;
+        FieldList.ItemsSource = _doc is null ? null : FieldModel.Visible(_doc);
+        FieldList.SelectedItem = null;
+        _suppressList = false;
     }
 
-    private void FieldButton_Click(object sender, RoutedEventArgs e)
+    private void FieldList_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (sender is not Button { Tag: FieldDef f } btn) return;
-        if (f.Key == "Name")
+        if (_suppressList) return;
+        if (FieldList.SelectedItem is not FieldDef f) return;
+        if (!CommitCurrentField())
         {
-            RenameDialog();
+            // Keep the previous field selected when the outgoing edit is invalid.
+            _suppressList = true;
+            FieldList.SelectedItem = _currentField;
+            _suppressList = false;
             return;
         }
-        if (!CommitCurrentField()) return;
         SelectField(f);
-        foreach (var child in FieldButtons.Children)
-            if (child is Button b)
-            {
-                if (ReferenceEquals(b.Tag, f)) b.Background = System.Windows.Media.Brushes.DarkSlateBlue;
-                else b.ClearValue(BackgroundProperty);
-            }
     }
 
     private void SelectField(FieldDef? f)
@@ -626,6 +612,9 @@ public partial class MainWindow : Window
         if (_doc is null) return;
         f ??= FieldModel.Fields.First(x => x.Key == "Raw JSON");
         _currentField = f;
+        _suppressList = true;
+        FieldList.SelectedItem = f;
+        _suppressList = false;
         _greetingMode = f.Key is "Alternate Greetings" or "Group-Only Greetings";
         // Reorder mode only applies to alternate greetings; switching anywhere else
         // discards the in-progress shuffle (nothing was written until 'Save New Order').
@@ -638,6 +627,24 @@ public partial class MainWindow : Window
     {
         if (_doc is null) return;
         _suppressDirty = true;
+
+        bool nameField = f.Key == "Name";
+        NamePane.Visibility = nameField ? Visibility.Visible : Visibility.Collapsed;
+        Editor.Visibility = nameField ? Visibility.Collapsed : Visibility.Visible;
+        if (nameField)
+        {
+            // The Name field edits a single line, not the big pane.
+            NameBox.Text = _doc.Data["name"] is JsonNode nn ? CardDocument.Text(nn) : "";
+            _lastLoadedText = NameBox.Text;
+            _greetingMode = false;
+            GreetingNav.Visibility = Visibility.Collapsed;
+            ReorderNav.Visibility = Visibility.Collapsed;
+            HtmlToggle.Visibility = Visibility.Collapsed;
+            GuardToggle.Visibility = Visibility.Collapsed;
+            _lastFieldKey = f.Key;
+            NameBox.Focus();
+            return;
+        }
         try
         {
         if (_greetingMode)
@@ -727,6 +734,19 @@ public partial class MainWindow : Window
     private bool CommitCurrentField()
     {
         if (_doc is null || _currentField is null) return true;
+        if (_currentField.Key == "Name")
+        {
+            var cur = _doc.Data["name"] is JsonNode nn ? CardDocument.Text(nn) : "";
+            if (NameBox.Text != cur)
+            {
+                _doc.Data["name"] = NameBox.Text;
+                NameLabel.Text = _doc.DisplayName;
+                _lastLoadedText = NameBox.Text;
+                UpdateStatus();
+                FlushPendingEdits();
+            }
+            return true;
+        }
         // Truth rule: commit only what the user actually changed. If the pane
         // still holds exactly the text we loaded, there is nothing to write
         // back — merely browsing fields must never dirty a card. (Without this
@@ -863,7 +883,7 @@ public partial class MainWindow : Window
             WindowStartupLocation = WindowStartupLocation.CenterOwner,
             Owner = this,
             ResizeMode = ResizeMode.NoResize,
-            Background = System.Windows.Media.Brushes.White,
+            Background = Theme.Bg,
         };
         var panel = new StackPanel { Margin = new Thickness(14) };
         panel.Children.Add(new TextBlock
@@ -950,15 +970,13 @@ public partial class MainWindow : Window
     {
         if (_currentField?.Guarded != true) return;
         Editor.IsReadOnly = !_guardMode;
-        var activeBg = new SolidColorBrush(Color.FromRgb(0x44, 0x48, 0x52));
-        var idleBg = new SolidColorBrush(Colors.Transparent);
-        var activeFg = new SolidColorBrush(Color.FromRgb(0xDC, 0xDC, 0xAA));
-        var idleFg = new SolidColorBrush(Color.FromRgb(0xCC, 0xCC, 0xCC));
-        GuardViewBtn.Background = _guardMode ? idleBg : activeBg;
-        GuardViewBtn.Foreground = _guardMode ? idleFg : activeFg;
+        GuardViewBtn.Background = _guardMode ? Theme.Transparent : Theme.Tint;
+        GuardViewBtn.Foreground = _guardMode ? Theme.Muted : Theme.Accent;
+        GuardViewBtn.BorderBrush = _guardMode ? Theme.Line : Theme.Accent;
         GuardViewBtn.FontWeight = _guardMode ? FontWeights.Normal : FontWeights.SemiBold;
-        GuardEditBtn.Background = _guardMode ? activeBg : idleBg;
-        GuardEditBtn.Foreground = _guardMode ? activeFg : idleFg;
+        GuardEditBtn.Background = _guardMode ? Theme.Tint : Theme.Transparent;
+        GuardEditBtn.Foreground = _guardMode ? Theme.Accent : Theme.Muted;
+        GuardEditBtn.BorderBrush = _guardMode ? Theme.Accent : Theme.Line;
         GuardEditBtn.FontWeight = _guardMode ? FontWeights.SemiBold : FontWeights.Normal;
     }
 
@@ -1079,16 +1097,13 @@ public partial class MainWindow : Window
             OrderList.Visibility = Visibility.Collapsed;
         }
 
-        var activeBg = new SolidColorBrush(Color.FromRgb(0x44, 0x48, 0x52));
-        var idleBg = new SolidColorBrush(Colors.Transparent);
-        var activeFg = new SolidColorBrush(Color.FromRgb(0xDC, 0xDC, 0xAA));
-        var idleFg = new SolidColorBrush(Color.FromRgb(0xCC, 0xCC, 0xCC));
-
-        HtmlPlainBtn.Background = _htmlMode ? idleBg : activeBg;
-        HtmlPlainBtn.Foreground = _htmlMode ? idleFg : activeFg;
+        HtmlPlainBtn.Background = _htmlMode ? Theme.Transparent : Theme.Tint;
+        HtmlPlainBtn.Foreground = _htmlMode ? Theme.Muted : Theme.Accent;
+        HtmlPlainBtn.BorderBrush = _htmlMode ? Theme.Line : Theme.Accent;
         HtmlPlainBtn.FontWeight = _htmlMode ? FontWeights.Normal : FontWeights.SemiBold;
-        HtmlRenderedBtn.Background = _htmlMode ? activeBg : idleBg;
-        HtmlRenderedBtn.Foreground = _htmlMode ? activeFg : idleFg;
+        HtmlRenderedBtn.Background = _htmlMode ? Theme.Tint : Theme.Transparent;
+        HtmlRenderedBtn.Foreground = _htmlMode ? Theme.Accent : Theme.Muted;
+        HtmlRenderedBtn.BorderBrush = _htmlMode ? Theme.Accent : Theme.Line;
         HtmlRenderedBtn.FontWeight = _htmlMode ? FontWeights.SemiBold : FontWeights.Normal;
     }
 
@@ -1140,8 +1155,9 @@ public partial class MainWindow : Window
         _reorderMode = true;
         GreetingNav.Visibility = Visibility.Collapsed;
         ReorderNav.Visibility = Visibility.Visible;
-        ReorderBtn.Background = new SolidColorBrush(Colors.DarkSlateBlue);
-        ReorderBtn.Foreground = new SolidColorBrush(Colors.White);
+        ReorderBtn.Background = Theme.Tint;
+        ReorderBtn.Foreground = Theme.Accent;
+        ReorderBtn.BorderBrush = Theme.Accent;
         BuildOrderList();
         ApplyHtmlMode();
     }
@@ -1155,6 +1171,7 @@ public partial class MainWindow : Window
         OrderList.Visibility = Visibility.Collapsed;
         ReorderBtn.ClearValue(BackgroundProperty);
         ReorderBtn.ClearValue(ForegroundProperty);
+        ReorderBtn.ClearValue(BorderBrushProperty);
     }
 
     /// <summary>Rebuilds the drag list: position badge (where this greeting will land),
@@ -1163,11 +1180,11 @@ public partial class MainWindow : Window
     private void BuildOrderList()
     {
         OrderList.Items.Clear();
-        var badgeFg = new SolidColorBrush(Color.FromRgb(0x38, 0xC6, 0xE6));
-        var textFg = new SolidColorBrush(Color.FromRgb(0xDD, 0xDD, 0xDD));
-        var dimFg = new SolidColorBrush(Color.FromRgb(0x80, 0x80, 0x80));
+        var badgeFg = Theme.Accent;
+        var textFg = Theme.Text;
+        var dimFg = Theme.Muted;
         // Same color as the row text so the group marker actually reads as a line.
-        var sepBrush = new SolidColorBrush(Color.FromRgb(0xDD, 0xDD, 0xDD));
+        var sepBrush = Theme.Text;
         for (int i = 0; i < _reorderItems.Count; i++)
         {
             var s = _reorderItems[i];
@@ -1466,7 +1483,7 @@ public partial class MainWindow : Window
             WindowStartupLocation = WindowStartupLocation.CenterOwner,
             Owner = this,
             ResizeMode = ResizeMode.NoResize,
-            Background = System.Windows.Media.Brushes.White,
+            Background = Theme.Bg,
         };
         var panel = new StackPanel { Margin = new Thickness(14) };
         panel.Children.Add(new TextBlock
@@ -1531,7 +1548,7 @@ public partial class MainWindow : Window
         // Recompute state (and drop any stale mirror entry for a clean open card)
         // before the gallery renders, so borders can never lag the truth.
         UpdateStatus();
-        FieldButtonsArea.Visibility = extraction ? Visibility.Collapsed : Visibility.Visible;
+        FieldList.Visibility = extraction ? Visibility.Collapsed : Visibility.Visible;
         ExtractionButtons.Visibility = extraction ? Visibility.Visible : Visibility.Collapsed;
         EditPane.Visibility = extraction ? Visibility.Collapsed : Visibility.Visible;
         ExtractionPane.Visibility = extraction ? Visibility.Visible : Visibility.Collapsed;
@@ -2070,8 +2087,18 @@ public partial class MainWindow : Window
     private void PendingOnly_Click(object sender, RoutedEventArgs e)
     {
         _selPendingOnly = !_selPendingOnly;
-        if (_selPendingOnly) PendingOnlyBtn.Background = System.Windows.Media.Brushes.DarkSlateBlue;
-        else PendingOnlyBtn.ClearValue(BackgroundProperty);
+        if (_selPendingOnly)
+        {
+            PendingOnlyBtn.Background = Theme.Tint;
+            PendingOnlyBtn.Foreground = Theme.Accent;
+            PendingOnlyBtn.BorderBrush = Theme.Accent;
+        }
+        else
+        {
+            PendingOnlyBtn.ClearValue(BackgroundProperty);
+            PendingOnlyBtn.ClearValue(ForegroundProperty);
+            PendingOnlyBtn.ClearValue(BorderBrushProperty);
+        }
         _selPage = 1;
         RecomputeVisible();
         UpdateSelDirText();
@@ -2321,7 +2348,7 @@ public partial class MainWindow : Window
             Width = 460, Height = 230,
             WindowStartupLocation = WindowStartupLocation.CenterOwner,
             Owner = this, ResizeMode = ResizeMode.NoResize,
-            Background = System.Windows.Media.Brushes.White,
+            Background = Theme.Bg,
         };
         var panel = new StackPanel { Margin = new Thickness(16) };
         panel.Children.Add(new TextBlock
@@ -2559,7 +2586,7 @@ public partial class MainWindow : Window
             WindowStartupLocation = WindowStartupLocation.CenterOwner,
             Owner = this,
             ResizeMode = ResizeMode.NoResize,
-            Background = System.Windows.Media.Brushes.White,
+            Background = Theme.Bg,
         };
         var panel = new StackPanel { Margin = new Thickness(16) };
         panel.Children.Add(new TextBlock
@@ -2651,7 +2678,7 @@ public partial class MainWindow : Window
             WindowStartupLocation = WindowStartupLocation.CenterOwner,
             Owner = this,
             ResizeMode = ResizeMode.NoResize,
-            Background = System.Windows.Media.Brushes.White,
+            Background = Theme.Bg,
         };
         var panel = new StackPanel { Margin = new Thickness(14) };
         var prefixBox = new TextBox { Text = _doc?.DisplayName ?? "Media" };
@@ -3007,7 +3034,7 @@ public partial class MainWindow : Window
             WindowStartupLocation = WindowStartupLocation.CenterOwner,
             Owner = this,
             ResizeMode = ResizeMode.NoResize,
-            Background = System.Windows.Media.Brushes.White,
+            Background = Theme.Bg,
         };
         var panel = new StackPanel { Margin = new Thickness(14) };
         panel.Children.Add(new TextBlock
@@ -3053,7 +3080,7 @@ public partial class MainWindow : Window
             WindowStartupLocation = WindowStartupLocation.CenterOwner,
             Owner = this,
             ResizeMode = ResizeMode.NoResize,
-            Background = System.Windows.Media.Brushes.White,
+            Background = Theme.Bg,
         };
         var panel = new StackPanel { Margin = new Thickness(14) };
         var prefixBox = new TextBox { Text = _doc?.DisplayName ?? "Media" };
@@ -3155,57 +3182,16 @@ public partial class MainWindow : Window
 
     // ================= Rename dialog =================
 
-    private void RenameDialog()
+    private void ApplyName_Click(object sender, RoutedEventArgs e)
     {
         if (_doc is null) return;
-        var dlg = new Window
-        {
-            Title = "Rename character",
-            Width = 420, Height = 170,
-            WindowStartupLocation = WindowStartupLocation.CenterOwner,
-            Owner = this,
-            ResizeMode = ResizeMode.NoResize,
-            Background = System.Windows.Media.Brushes.White,
-        };
-        var panel = new StackPanel { Margin = new Thickness(14) };
-        panel.Children.Add(new TextBlock { Text = "Character name (used for {{char}} substitution):" });
-        var box = new TextBox
-        {
-            Text = CardDocument.Text(_doc.Data["name"]),
-            Margin = new Thickness(0, 8, 0, 12),
-            FontSize = 14,
-            Padding = new Thickness(4),
-        };
-        panel.Children.Add(box);
-        var buttons = new StackPanel
-        {
-            Orientation = System.Windows.Controls.Orientation.Horizontal,
-            HorizontalAlignment = HorizontalAlignment.Right,
-        };
-        var ok = new Button { Content = "OK", Width = 80, IsDefault = true, Margin = new Thickness(0, 0, 8, 0) };
-        var cancel = new Button { Content = "Cancel", Width = 80, IsCancel = true };
-        buttons.Children.Add(ok);
-        buttons.Children.Add(cancel);
-        panel.Children.Add(buttons);
-        dlg.Content = panel;
-
-        ok.Click += (_, _) =>
-        {
-            _doc.Data["name"] = box.Text;
-            NameLabel.Text = _doc.DisplayName;
-            MarkDirty();
-            dlg.Close();
-            // refresh any open Raw JSON view
-            if (_currentField?.Key == "Raw JSON")
-            {
-                _suppressDirty = true;
-                Editor.Text = FieldModel.ValueText(_doc, _currentField);
-                _lastLoadedText = Editor.Text;
-                _suppressDirty = false;
-            }
-            FlushPendingEdits();
-        };
-        dlg.ShowDialog();
+        var cur = _doc.Data["name"] is JsonNode nn ? CardDocument.Text(nn) : "";
+        if (NameBox.Text == cur) return;
+        _doc.Data["name"] = NameBox.Text;
+        NameLabel.Text = _doc.DisplayName;
+        _lastLoadedText = NameBox.Text;
+        MarkDirty();
+        FlushPendingEdits();
     }
 
     // ================= Edit menu =================
@@ -3238,7 +3224,7 @@ public partial class MainWindow : Window
             WindowStartupLocation = WindowStartupLocation.CenterOwner,
             Owner = this,
             ResizeMode = ResizeMode.NoResize,
-            Background = System.Windows.Media.Brushes.White,
+            Background = Theme.Bg,
         };
         var panel = new StackPanel { Margin = new Thickness(14) };
         panel.Children.Add(new TextBlock { Text = "Find:" });
