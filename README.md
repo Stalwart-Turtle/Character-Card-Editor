@@ -176,7 +176,9 @@ as approved: green `#90EE90` in sync, yellow `#FFD700` uncommitted edits.
   validates the card (broken structure blocks the write) and asks for
   confirmation before overwriting the file that was loaded. **Export As…**
   (Ctrl+Shift+S) writes a new file without touching the loaded card, and can
-  re-target the format (PNG ↔ CHARX ↔ JSON).
+  re-target the format (PNG ↔ CHARX ↔ JSON). **Export JSON as…** does the same
+  for plain JSON only — the format every card frontend also accepts without a
+  PNG — with the same validation gate as Save.
 - **Uncommitted edits survive restarts.** While a card has uncommitted edits,
   the working copy — including text still sitting in the edit pane — is stored
   as a *pending edit* keyed to the card's file path, one JSON file per card

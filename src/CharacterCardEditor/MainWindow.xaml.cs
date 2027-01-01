@@ -374,6 +374,49 @@ public partial class MainWindow : Window
         }
     }
 
+    /// <summary>File → Export JSON as… — writes the card as plain JSON (the
+    /// other card format every frontend also accepts) with no PNG image.
+    /// Same validation gate as Save: broken structure blocks the write.</summary>
+    private void ExportJson_Click(object sender, RoutedEventArgs e)
+    {
+        if (_doc is null) return;
+        if (!CommitCurrentField()) return;
+
+        var (errors, warnings) = ValidateCard(_doc);
+        if (errors.Count > 0)
+        {
+            MessageBox.Show(this,
+                "This card is not a valid character card and will not be exported:\n\n" +
+                string.Join("\n", errors),
+                "Export blocked — invalid card", MessageBoxButton.OK, MessageBoxImage.Error);
+            return;
+        }
+
+        var name = _doc.DisplayName is string dn && dn.Length > 0
+            ? dn
+            : Path.GetFileNameWithoutExtension(_doc.SourcePath);
+        var dlg = new SaveFileDialog
+        {
+            Title = "Export JSON as…",
+            Filter = CardFile.SaveFilters[2],
+            FileName = SanitizePrefix(name) + ".json",
+            InitialDirectory = Path.GetDirectoryName(_doc.SourcePath),
+        };
+        if (dlg.ShowDialog(this) != true) return;
+        try
+        {
+            WriteDoc(_doc, dlg.FileName);
+            StatusText.Foreground = StatusDefaultBrush;
+            StatusText.Text = $"Exported JSON to {dlg.FileName}" +
+                (warnings.Count > 0 ? $" ({warnings.Count} validation warning(s))" : "");
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(this, $"Export failed:\n{ex.Message}", "Export failed",
+                MessageBoxButton.OK, MessageBoxImage.Error);
+        }
+    }
+
     private static void WriteDoc(CardDocument doc, string path)
     {
         // Hybrid cards: keep the v1-era top-level mirrors in step with data{}

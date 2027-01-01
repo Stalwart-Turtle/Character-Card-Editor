@@ -57,6 +57,7 @@
                 <Separator/>
                 <MenuItem Header="_Save" InputGestureText="Ctrl+S" Click="SaveCard_Click"/>
                 <MenuItem Header="Export _As..." InputGestureText="Ctrl+Shift+S" Click="ExportCard_Click"/>
+                <MenuItem Header="Export JSON as..." Click="ExportJson_Click"/>
                 <Separator/>
                 <MenuItem Header="Set ST Location…" Click="SetStLocation_Click"
                           ToolTip="Point the app at your SillyTavern install so localized cards' media can be resolved"/>
