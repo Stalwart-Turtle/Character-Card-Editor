@@ -19,7 +19,11 @@ public static class CardGallery
     {
         var sb = new StringBuilder();
         sb.Append("<!DOCTYPE html><html><head><meta charset=\"utf-8\"><style>\n");
-        sb.Append("body{margin:0;background:#1e1f22;font-family:'Segoe UI',sans-serif;}\n");
+        sb.Append("body{margin:0;background:#11131B;font-family:'Segoe UI',sans-serif;}\n");
+        sb.Append("::-webkit-scrollbar{width:8px;height:8px}\n"
+                + "::-webkit-scrollbar-track{background:transparent}\n"
+                + "::-webkit-scrollbar-thumb{background:#3A3F52;border-radius:4px}\n"
+                + "::-webkit-scrollbar-thumb:hover{background:#4A5068}\n");
         sb.Append("#grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:8px;padding:8px;}\n");
         sb.Append(".tile{aspect-ratio:2/3;background:#141517;border:1px solid #3c3f44;border-radius:6px;overflow:hidden;display:flex;flex-direction:column;cursor:pointer;}\n");
         sb.Append(".tile:hover{border-color:#38c6e6;box-shadow:0 0 8px rgba(56,198,230,0.5);}\n");
@@ -29,7 +33,10 @@ public static class CardGallery
         sb.Append(".tile img{width:100%;flex:1;min-height:0;object-fit:contain;}\n");
         sb.Append(".ph{flex:1;display:flex;align-items:center;justify-content:center;color:#808080;font-size:13px;font-weight:600;}\n");
         sb.Append(".cap{background:#1b1c1f;color:#c6cbd1;font-size:14px;padding:3px 6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}\n");
-        sb.Append("</style></head><body><div id=\"grid\">\n");
+        sb.Append("#tip{position:fixed;display:none;background:#191C27;color:#E8EAF4;\n"
+                + "border:1px solid #34394A;border-radius:4px;padding:5px 8px;font-size:12px;\n"
+                + "pointer-events:none;z-index:9;max-width:340px;}\n");
+        sb.Append("</style></head><body><div id=\"tip\"></div><div id=\"grid\">\n");
 
         foreach (var file in files)
         {
@@ -40,7 +47,7 @@ public static class CardGallery
             string ext = Path.GetExtension(name).ToLowerInvariant();
             bool pend = pendingPaths is not null && pendingPaths.Contains(file);
             sb.Append("<div class=\"").Append(pend ? "tile pend" : "tile")
-              .Append("\" data-p=\"").Append(Escape(file)).Append("\" title=\"")
+              .Append("\" data-p=\"").Append(Escape(file)).Append("\" data-tip=\"")
               .Append(Escape(legacy ? name + " - legacy working copy, no source path recorded (inert)" : name)).Append("\">");
             if (legacy)
                 sb.Append("<div class=\"ph\">?</div>");
@@ -65,6 +72,9 @@ public static class CardGallery
         sb.Append("t.addEventListener('dblclick',function(){post({a:'open',p:t.dataset.p});});\n");
         sb.Append("t.addEventListener('contextmenu',function(e){e.preventDefault();post({a:'ctx',p:t.dataset.p});});\n");
         sb.Append("});\n");
+        // Dark custom tooltip (the native title= tooltip renders light).
+        sb.Append("var tip=document.getElementById('tip');\n");
+        sb.Append("document.addEventListener('mousemove',function(e){var t=e.target.closest('.tile');if(t){tip.textContent=t.dataset.tip;tip.style.display='block';var w=tip.offsetWidth;tip.style.left=Math.max(4,Math.min(e.clientX+14,innerWidth-w-8))+'px';tip.style.top=(e.clientY+18)+'px';}else{tip.style.display='none';}});\n");
         sb.Append(SearchEngineScript());
         sb.Append("</script></body></html>");
         return sb.ToString();

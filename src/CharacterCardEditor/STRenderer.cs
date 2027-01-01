@@ -121,7 +121,12 @@ public static class STRenderer
             <head>
             <meta charset="utf-8">
             <style>
-              body { background:#1E1F22; color:#DDDDDD; margin:0;
+              body { background:#11131B; color:#DDDDDD; margin:0;
+              ::-webkit-scrollbar{width:8px;height:8px}
+              ::-webkit-scrollbar-track{background:transparent}
+              ::-webkit-scrollbar-thumb{background:#3A3F52;border-radius:4px}
+              ::-webkit-scrollbar-thumb:hover{background:#4A5068}
+
                      font-family:'Segoe UI', system-ui, sans-serif; font-size:17px; line-height:1.55; }
               #mes_text { padding:14px 18px; max-width:980px; word-wrap:break-word; }
               #mes_text a { color:#7DA7F9; }

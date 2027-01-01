@@ -117,7 +117,12 @@ public static class MediaScanner
         return $$"""
         <!DOCTYPE html>
         <html><head><meta charset="utf-8"><style>
-          body { margin:0; background:#1E1F22; color:#DDD; font-family:'Segoe UI', system-ui, sans-serif; }
+          body { margin:0; background:#11131B; color:#DDD; font-family:'Segoe UI', system-ui, sans-serif; }
+          ::-webkit-scrollbar{width:8px;height:8px}
+          ::-webkit-scrollbar-track{background:transparent}
+          ::-webkit-scrollbar-thumb{background:#3A3F52;border-radius:4px}
+          ::-webkit-scrollbar-thumb:hover{background:#4A5068}
+
           /* 280px min tile + 14px gap: exactly 3 tiles per row in the default
              1280x820 window, more columns when maximized/resized larger */
           .grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(280px, 1fr)); gap:14px; padding:14px; }
