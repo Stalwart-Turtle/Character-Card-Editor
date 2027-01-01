@@ -48,7 +48,7 @@
     <DockPanel>
         <!-- ================= Menus ================= -->
         <Menu DockPanel.Dock="Top" Background="#FF191C27" Foreground="#FFE8EAF4" Padding="6,2">
-            <MenuItem Header="_File">
+            <MenuItem Header="_File" Style="{StaticResource TopMenu}">
                 <MenuItem Header="_Open Card..." InputGestureText="Ctrl+O" Click="OpenCard_Click"/>
                 <MenuItem Header="_New Character Card..." Click="NewCard_Click"/>
                 <Separator/>
@@ -64,7 +64,7 @@
                 <Separator/>
                 <MenuItem Header="E_xit" Click="Exit_Click"/>
             </MenuItem>
-            <MenuItem Header="_Edit">
+            <MenuItem Header="_Edit" Style="{StaticResource TopMenu}">
                 <MenuItem Header="_Undo" InputGestureText="Ctrl+Z" Click="Undo_Click"/>
                 <MenuItem Header="_Redo" InputGestureText="Ctrl+Y" Click="Redo_Click"/>
                 <Separator/>
@@ -84,7 +84,7 @@
                 <MenuItem Header="Discard _ALL pending edits" Click="DiscardAllPending_Click"
                           ToolTip="Delete every card's stored uncommitted working copies — not recoverable"/>
             </MenuItem>
-            <MenuItem Header="_Card">
+            <MenuItem Header="_Card" Style="{StaticResource TopMenu}">
                 <MenuItem x:Name="SelectionModeItem" Header="_Selection Mode" IsCheckable="True" IsChecked="True"
                           Click="SelectionMode_Click"
                           ToolTip="Browse character cards as a gallery: double-click opens, right-click for Edit / Extract Media"/>
@@ -101,7 +101,7 @@
                 <Separator/>
                 <MenuItem Header="_Revalidate" Click="Revalidate_Click"/>
             </MenuItem>
-            <MenuItem Header="_Help">
+            <MenuItem Header="_Help" Style="{StaticResource TopMenu}">
                 <MenuItem Header="_About" Click="About_Click"/>
             </MenuItem>
         </Menu>
@@ -236,7 +236,7 @@
                                        TextWrapping="Wrap" Foreground="#FF8F96AD" FontSize="14" Margin="0,3,0,0"/>
                             <TextBlock x:Name="InfoStats" Text="" Foreground="#FF8F96AD" FontSize="12" Margin="0,3,0,0"/>
                         </StackPanel>
-                        <StackPanel Grid.Column="1" HorizontalAlignment="Right" VerticalAlignment="Top">
+                        <StackPanel Grid.Column="1" HorizontalAlignment="Right" VerticalAlignment="Center">
                             <!-- Edit/Display (messages) or Plain Text/HTML (Creator Notes);
                                  active view highlighted in accent -->
                             <StackPanel x:Name="HtmlToggle" Orientation="Horizontal" Visibility="Collapsed">

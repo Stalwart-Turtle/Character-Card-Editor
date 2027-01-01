@@ -3440,6 +3440,24 @@ public partial class MainWindow : Window
 
     // ================= Window events =================
 
+    // ================= Dark title bar =================
+
+    [System.Runtime.InteropServices.DllImport("dwmapi.dll")]
+    private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int value, int size);
+
+    /// <summary>Switches the native caption bar (icon + title + min/max/close)
+    /// to dark mode so it stops clashing with the Midnight Lavender UI.
+    /// Attribute 20 is DWMWA_USE_IMMERSIVE_DARK_MODE on Windows 10 20H1+;
+    /// 19 is the same attribute on older Win10 builds.</summary>
+    protected override void OnSourceInitialized(EventArgs e)
+    {
+        base.OnSourceInitialized(e);
+        var hwnd = new System.Windows.Interop.WindowInteropHelper(this).Handle;
+        int use = 1;
+        if (DwmSetWindowAttribute(hwnd, 20, ref use, 4) != 0)
+            DwmSetWindowAttribute(hwnd, 19, ref use, 4);
+    }
+
     protected override void OnClosing(System.ComponentModel.CancelEventArgs e)
     {
         // No save prompt: uncommitted edits are persisted as pending edits and

@@ -20,11 +20,19 @@
             <Setter Property="FontSize" Value="13"/>
             <Setter Property="Padding" Value="10,4"/>
             <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Background" Value="#202430"/>
+            <Setter Property="BorderBrush" Value="#34394A"/>
+            <Setter Property="BorderThickness" Value="1"/>
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
-                        <Border x:Name="Bd" Background="#202430" BorderBrush="#34394A"
-                                BorderThickness="1" CornerRadius="4">
+                        <!-- TemplateBinding (not hardcoded colours) so code can
+                             highlight a button by setting Background/BorderBrush/
+                             Foreground on the instance (Edit/Display, Reorder,
+                             Pending Changes toggles). -->
+                        <Border x:Name="Bd" Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="4">
                             <ContentPresenter Margin="{TemplateBinding Padding}"
                                               HorizontalAlignment="Center" VerticalAlignment="Center"/>
                         </Border>
@@ -97,6 +105,96 @@
                                 </Border>
                             </Popup>
                         </Grid>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- Dark menu popups. The system MenuItem template paints white popups;
+             these two templates keep WPF's own open/close logic (the Popup binds
+             to the public IsSubmenuOpen) but paint the chrome dark. The implicit
+             style covers submenu items; the four top-level bar items use the
+             TopMenu style (popup drops downward instead of sideways). -->
+        <Style TargetType="{x:Type MenuItem}">
+            <Setter Property="Foreground" Value="#E8EAF4"/>
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="Height" Value="26"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="{x:Type MenuItem}">
+                        <Grid>
+                            <Border x:Name="Bd" Background="{TemplateBinding Background}">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="24"/>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                        <ColumnDefinition Width="14"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock x:Name="Check" Grid.Column="0" Text="&#x2713;" FontSize="12"
+                                               Foreground="#B5A5FF" HorizontalAlignment="Center"
+                                               VerticalAlignment="Center" Visibility="Hidden"/>
+                                    <ContentPresenter Grid.Column="1" ContentSource="Header"
+                                                      RecognizesAccessKey="True" VerticalAlignment="Center"
+                                                      Margin="6,0,12,0"/>
+                                    <TextBlock x:Name="Gesture" Grid.Column="2" FontSize="12"
+                                               Foreground="#8F96AD" VerticalAlignment="Center"
+                                               Margin="0,0,6,0" Text="{TemplateBinding InputGestureText}"/>
+                                    <Path x:Name="Arrow" Grid.Column="3" Data="M 0 0 L 4 4 L 0 8 Z"
+                                          Fill="#8F96AD" VerticalAlignment="Center" Visibility="Hidden"/>
+                                </Grid>
+                            </Border>
+                            <Popup x:Name="PART_Popup" Placement="Right"
+                                   IsOpen="{Binding IsSubmenuOpen, RelativeSource={RelativeSource TemplatedParent}}"
+                                   AllowsTransparency="True" Focusable="False" PopupAnimation="None">
+                                <Border Background="#202430" BorderBrush="#34394A" BorderThickness="1"
+                                        CornerRadius="4" Padding="2" Margin="0,2,4,4" MinWidth="190">
+                                    <ItemsPresenter/>
+                                </Border>
+                            </Popup>
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsHighlighted" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="#2A2740"/>
+                            </Trigger>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="Check" Property="Visibility" Value="Visible"/>
+                            </Trigger>
+                            <Trigger Property="HasItems" Value="True">
+                                <Setter TargetName="Arrow" Property="Visibility" Value="Visible"/>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Opacity" Value="0.45"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="TopMenu" TargetType="{x:Type MenuItem}">
+            <Setter Property="Foreground" Value="#E8EAF4"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="{x:Type MenuItem}">
+                        <Grid>
+                            <Border x:Name="Bd" Background="Transparent" Padding="8,4">
+                                <ContentPresenter ContentSource="Header" RecognizesAccessKey="True"/>
+                            </Border>
+                            <Popup x:Name="PART_Popup" Placement="Bottom"
+                                   IsOpen="{Binding IsSubmenuOpen, RelativeSource={RelativeSource TemplatedParent}}"
+                                   AllowsTransparency="True" Focusable="False" PopupAnimation="None">
+                                <Border Background="#202430" BorderBrush="#34394A" BorderThickness="1"
+                                        CornerRadius="4" Padding="2" Margin="0,2,4,4" MinWidth="190">
+                                    <ItemsPresenter/>
+                                </Border>
+                            </Popup>
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsHighlighted" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="#2A2740"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
                     </ControlTemplate>
                 </Setter.Value>
             </Setter>
