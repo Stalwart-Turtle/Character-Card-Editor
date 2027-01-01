@@ -39,7 +39,7 @@ public partial class App : Application
         catch { /* logging must never throw */ }
 
         MessageBox.Show(
-            "Character Card Editor hit an unexpected error and could not complete that action.\n" +
+            "CardWork hit an unexpected error and could not complete that action.\n" +
             "The card file on disk has NOT been modified.\n\n" +
             (detail.Length > 400 ? detail[..400] + "…" : detail) +
             "\n\nFull details: crash.log next to the executable.",

@@ -3444,7 +3444,7 @@ public partial class MainWindow : Window
 
     private void About_Click(object sender, RoutedEventArgs e) =>
         MessageBox.Show(this,
-            "Character Card Editor\n\n" +
+            "CardWork\n\n" +
             "Edits TavernCardV2 / CharacterCardV3 PNG, CHARX and JSON cards.\n" +
             "All changes apply on Save. PNG image data and unknown chunks are preserved.\n\n" +
             "Specs:\n" +

@@ -1,4 +1,4 @@
-# Character Card Editor
+# CardWork
 
 A Windows desktop editor for AI roleplay **character cards** — the PNG files with
 embedded JSON used by SillyTavern, Agnai, Risu and other frontends.
