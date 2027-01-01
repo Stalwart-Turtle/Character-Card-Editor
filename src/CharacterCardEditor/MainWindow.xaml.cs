@@ -79,12 +79,17 @@ public partial class MainWindow : Window
         var paneDirty = _doc is not null && _currentField is not null && Editor.Text != _lastLoadedText;
         _dirty = paneDirty ||
                  (_doc is not null && _savedRoot is not null && !JsonNode.DeepEquals(_doc.Root, _savedRoot));
+        // The pending store is a write-behind mirror; the in-memory state is the
+        // truth. If the open card is clean, any stored entry for it is stale by
+        // definition (e.g. flushed while a stray keystroke was in the pane and
+        // later undone) — drop it so the mirror can never contradict the card.
+        if (_doc is not null && !_dirty && _doc.SourcePath is string cleanPath && PendingEdits.Has(cleanPath))
+            PendingEdits.Remove(cleanPath);
         CardPathText.Text = _doc?.SourcePath ?? "";
         CardPathText.ToolTip = _doc?.SourcePath; // full path on hover even when trimmed
         if (_doc is null)
         {
             StatusText.Foreground = StatusDefaultBrush; StatusText.Text = "Open a card to begin (File → Open, Ctrl+O)";
-            StatusText.Foreground = StatusDefaultBrush;
             return;
         }
         SetStateStatus(null);
@@ -1523,6 +1528,9 @@ public partial class MainWindow : Window
         // Selection mode navigates by double-click/right-click; the generic
         // status line is not meaningful there.
         StatusText.Visibility = sel ? Visibility.Collapsed : Visibility.Visible;
+        // Recompute state (and drop any stale mirror entry for a clean open card)
+        // before the gallery renders, so borders can never lag the truth.
+        UpdateStatus();
         FieldButtonsArea.Visibility = extraction ? Visibility.Collapsed : Visibility.Visible;
         ExtractionButtons.Visibility = extraction ? Visibility.Visible : Visibility.Collapsed;
         EditPane.Visibility = extraction ? Visibility.Collapsed : Visibility.Visible;
@@ -2003,7 +2011,13 @@ public partial class MainWindow : Window
         var list = new List<CardScanner.CardEntry>();
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var (path, name, root) in PendingEdits.ListAll())
+        {
+            // Same truth rule as IsPendingPath: an open clean card's stale mirror
+            // entry never joins the pending list.
+            if (_doc?.SourcePath is string op && !_dirty &&
+                string.Equals(op, path, StringComparison.OrdinalIgnoreCase)) continue;
             if (seen.Add(path)) list.Add(PendingEntryFor(path, name, root));
+        }
         if (_doc?.SourcePath is string open && _dirty && seen.Add(open))
             list.Add(PendingEntryFor(open, _doc.DisplayName, null));
         _pendingLookup = new Dictionary<string, CardScanner.CardEntry>(StringComparer.OrdinalIgnoreCase);
@@ -2038,10 +2052,17 @@ public partial class MainWindow : Window
     /// stored working copy or the open card's live in-memory dirty state. Single
     /// predicate behind both the yellow borders and the 'Pending Changes Cards'
     /// filter, so the two can never disagree.</summary>
-    private bool IsPendingPath(string path) =>
-        PendingEdits.Has(path) ||
-        (_doc?.SourcePath is string open && _dirty &&
-         string.Equals(open, path, StringComparison.OrdinalIgnoreCase));
+    private bool IsPendingPath(string path)
+    {
+        // The open card's in-memory state is the truth: a clean open card can
+        // never count as pending, no matter what a stale mirror entry claims.
+        if (_doc?.SourcePath is string open &&
+            string.Equals(open, path, StringComparison.OrdinalIgnoreCase) && !_dirty)
+            return false;
+        return PendingEdits.Has(path) ||
+               (_doc?.SourcePath is string open2 && _dirty &&
+                string.Equals(open2, path, StringComparison.OrdinalIgnoreCase));
+    }
 
     /// <summary>Toggles the pending-only gallery filter. Event-driven: the view is
     /// recomputed and re-rendered synchronously here, and every later save/revert/

@@ -180,7 +180,12 @@ Built with **.NET 8 / WPF** and [AvalonEdit](https://github.com/icsharpcode/Aval
   only the save state, colored: green *App version in sync with file on disk*,
   or yellow *App version has uncommitted edits - Save card to commit changes,
   or Revert Card to start fresh with the original data*.
-  A pending copy is discarded by **Save** (in place) or **Revert Card**.
+  A pending copy is discarded by **Save** (in place) or **Revert Card**. The
+  store is a write-behind mirror and the in-memory state is the truth: when
+  the open card's state is clean (for instance after undoing a stray
+  keystroke), any stored entry for it is stale and is dropped automatically,
+  so the yellow tile borders and the Pending Changes list can never contradict
+  the status bar.
   **Edit → Discard ALL pending edits** wipes every stored working copy at
   once: a Yes/Cancel confirmation states how many cards are affected, and the
   open card is reverted to its load-time state too so the discarded edits can't
