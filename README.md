@@ -150,8 +150,10 @@ as approved: green `#90EE90` in sync, yellow `#FFD700` uncommitted edits.
   `<ST>\public`, and Batch Save copies local items straight off disk.
   Removing the location forgets it and breaks localized media again.
 - **PNG preview** (top-left) with the spec version label underneath.
-- **Find / Replace / Replace All** (Ctrl+F, Ctrl+H) in the editing pane,
-  plus full Undo/Redo/Cut/Copy/Paste/Select All.
+- **Find / Replace / Replace All** (Ctrl+F, Ctrl+H): Find is a small dark
+  non-modal window (Find Previous / Find Next with wrap-around, Match case);
+  Replace and Replace All are dark dialogs with the action and Cancel buttons
+  at the bottom. Full Undo/Redo/Cut/Copy/Paste/Select All as well.
 - **Convert** between v2 and v3. Converting v3→v2 stashes v3-only fields under
   `data.extensions.ccv3` instead of destroying them; saving a v3 card as PNG
   additionally writes a `chara` backfill chunk so v2-only frontends can read it.

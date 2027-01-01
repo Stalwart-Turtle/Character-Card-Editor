@@ -8,7 +8,6 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
-using ICSharpCode.AvalonEdit.Search;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Win32;
 using CharacterCardEditor.Card;
@@ -19,7 +18,9 @@ public partial class MainWindow : Window
 {
     private CardDocument? _doc;
     private FieldDef? _currentField;
-    private SearchPanel? _searchPanel;
+    private Window? _findWin;
+    private TextBox? _findBox;
+    private CheckBox? _findMatchCase;
     private bool _dirty;
     private JsonNode? _originalRoot; // load-time snapshot — what Revert field edit restores
     private JsonNode? _savedRoot;    // last saved state — what "unsaved changes" is measured against
@@ -45,8 +46,6 @@ public partial class MainWindow : Window
         Current = this;
         PendingEdits.MigrateLegacyStore();
         Editor.Document.TextChanged += (_, _) => { if (!_suppressDirty) MarkDirty(); };
-        _searchPanel = SearchPanel.Install(Editor);
-        _searchPanel.Close();
         RebuildRecentMenu();
 
         // Crash resilience: while the card has uncommitted edits, flush them to
@@ -498,6 +497,7 @@ public partial class MainWindow : Window
         buttons.Children.Add(cancelBtn);
         panel.Children.Add(buttons);
         dlg.Content = panel;
+        DarkTitleBar(dlg);
         return dlg.ShowDialog() == true ? result : NewCardSpec.Cancel;
     }
 
@@ -539,6 +539,7 @@ public partial class MainWindow : Window
         dlg.Content = panel;
         box.TextChanged += (_, _) => ok.IsEnabled = !string.IsNullOrWhiteSpace(box.Text);
         ok.Click += (_, _) => { result = box.Text.Trim(); dlg.Close(); };
+        DarkTitleBar(dlg);
         dlg.ShowDialog();
         return result;
     }
@@ -906,6 +907,7 @@ public partial class MainWindow : Window
         buttons.Children.Add(cancelBtn);
         panel.Children.Add(buttons);
         dlg.Content = panel;
+        DarkTitleBar(dlg);
         return dlg.ShowDialog() == true && result;
     }
 
@@ -1504,6 +1506,7 @@ public partial class MainWindow : Window
         buttons.Children.Add(cancelBtn);
         panel.Children.Add(buttons);
         dlg.Content = panel;
+        DarkTitleBar(dlg);
         return dlg.ShowDialog() == true && result;
     }
 
@@ -2373,6 +2376,7 @@ public partial class MainWindow : Window
         panel.Children.Add(buttons);
         dlg.Content = panel;
         ok.Click += (_, _) => dlg.DialogResult = true;
+        DarkTitleBar(dlg);
         return dlg.ShowDialog() == true ? combo.SelectedItem as string : null;
     }
 
@@ -2608,6 +2612,7 @@ public partial class MainWindow : Window
         panel.Children.Add(buttons);
         dlg.Content = panel;
         remove.Click += (_, _) => dlg.DialogResult = true;
+        DarkTitleBar(dlg);
         return dlg.ShowDialog() == true;
     }
 
@@ -2751,6 +2756,7 @@ public partial class MainWindow : Window
             chosenFolder = folderBox.Text.Trim();
             dlg.DialogResult = true;
         };
+        DarkTitleBar(dlg);
         return dlg.ShowDialog() == true && chosenFolder is not null
             ? (chosenFolder, chosenPrefix ?? "Media")
             : null;
@@ -3067,6 +3073,7 @@ public partial class MainWindow : Window
         buttons.Children.Add(cancelBtn);
         panel.Children.Add(buttons);
         dlg.Content = panel;
+        DarkTitleBar(dlg);
         return dlg.ShowDialog() == true ? result : LocalizeMode.Cancel;
     }
 
@@ -3124,6 +3131,7 @@ public partial class MainWindow : Window
             result = SanitizePrefix(prefixBox.Text);
             dlg.DialogResult = true;
         };
+        DarkTitleBar(dlg);
         return dlg.ShowDialog() == true ? result : null;
     }
 
@@ -3203,10 +3211,89 @@ public partial class MainWindow : Window
     private void Paste_Click(object sender, RoutedEventArgs e) => Editor.Paste();
     private void SelectAll_Click(object sender, RoutedEventArgs e) { Editor.SelectAll(); Editor.Focus(); }
 
+    // Find is a small non-modal dark window (the AvalonEdit SearchPanel was
+    // light-themed and confusing to use); it stays open while browsing so
+    // Find Next / Find Previous can be clicked repeatedly.
     private void Find_Click(object sender, RoutedEventArgs e)
     {
-        if (_searchPanel is null) _searchPanel = SearchPanel.Install(Editor);
-        _searchPanel.Open();
+        if (_doc is null) return;
+        if (_findWin is null)
+        {
+            var dlg = new Window
+            {
+                Title = "Find",
+                Width = 430,
+                Height = 175,
+                WindowStartupLocation = WindowStartupLocation.CenterOwner,
+                Owner = this,
+                ResizeMode = ResizeMode.NoResize,
+                Background = Theme.Bg,
+            };
+            var panel = new StackPanel { Margin = new Thickness(14) };
+            panel.Children.Add(new TextBlock { Text = "Find what:" });
+            _findBox = new TextBox { Margin = new Thickness(0, 4, 0, 10), FontSize = 13, Padding = new Thickness(4) };
+            panel.Children.Add(_findBox);
+            _findMatchCase = new CheckBox { Content = "Match case", IsChecked = true, Margin = new Thickness(0, 0, 0, 12) };
+            panel.Children.Add(_findMatchCase);
+            var buttons = new StackPanel
+            {
+                Orientation = System.Windows.Controls.Orientation.Horizontal,
+                HorizontalAlignment = HorizontalAlignment.Right,
+            };
+            var prev = new Button { Content = "Find Previous", Width = 110, Margin = new Thickness(0, 0, 8, 0) };
+            var next = new Button { Content = "Find Next", Width = 90, IsDefault = true, Margin = new Thickness(0, 0, 8, 0) };
+            var close = new Button { Content = "Close", Width = 80, IsCancel = true };
+            buttons.Children.Add(prev);
+            buttons.Children.Add(next);
+            buttons.Children.Add(close);
+            panel.Children.Add(buttons);
+            dlg.Content = panel;
+            prev.Click += (_, _) => FindStep(forward: false);
+            next.Click += (_, _) => FindStep(forward: true);
+            dlg.Closed += (_, _) => { _findWin = null; _findBox = null; _findMatchCase = null; };
+            DarkTitleBar(dlg);
+            _findWin = dlg;
+        }
+        if (_findBox is not null && Editor.SelectedText.Length > 0) _findBox.Text = Editor.SelectedText;
+        _findWin.Show();
+        _findWin.Activate();
+        if (_findBox is not null) { _findBox.Focus(); _findBox.SelectAll(); }
+    }
+
+    private void FindStep(bool forward)
+    {
+        if (_findBox is null) return;
+        var needle = _findBox.Text;
+        if (needle.Length == 0) return;
+        var doc = Editor.Document;
+        var text = doc.Text;
+        var cmp = (_findMatchCase?.IsChecked == true) ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase;
+        int found = -1;
+        if (forward)
+        {
+            int start = Math.Max(Editor.CaretOffset, 0);
+            // if the current selection already equals the needle, skip past it
+            if (Editor.SelectionLength == needle.Length && Editor.SelectionStart + needle.Length <= text.Length &&
+                string.Equals(text.Substring(Editor.SelectionStart, needle.Length), needle, cmp))
+                start += needle.Length;
+            found = text.IndexOf(needle, Math.Min(start, text.Length), cmp);
+            if (found < 0 && start > 0) found = text.IndexOf(needle, 0, cmp); // wrap
+        }
+        else
+        {
+            int limit = Math.Min(Editor.SelectionStart, text.Length);
+            if (limit > 0) found = text.Substring(0, limit).LastIndexOf(needle, cmp);
+            if (found < 0) found = text.LastIndexOf(needle, cmp); // wrap
+        }
+        if (found < 0)
+        {
+            StatusText.Foreground = StatusDefaultBrush;
+            StatusText.Text = $"No matches for \"{needle}\"";
+            return;
+        }
+        Editor.Select(found, needle.Length);
+        Editor.ScrollToLine(doc.GetLineByOffset(found).LineNumber);
+        Editor.CaretOffset = found + needle.Length;
         Editor.Focus();
     }
 
@@ -3220,7 +3307,8 @@ public partial class MainWindow : Window
         var dlg = new Window
         {
             Title = all ? "Replace All" : "Replace",
-            Width = 430, Height = 210,
+            Width = 430,
+            SizeToContent = SizeToContent.Height,
             WindowStartupLocation = WindowStartupLocation.CenterOwner,
             Owner = this,
             ResizeMode = ResizeMode.NoResize,
@@ -3242,8 +3330,8 @@ public partial class MainWindow : Window
             Orientation = System.Windows.Controls.Orientation.Horizontal,
             HorizontalAlignment = HorizontalAlignment.Right,
         };
-        var go = new Button { Content = all ? "Replace All" : "Replace next", Width = 110, IsDefault = true, Margin = new Thickness(0, 0, 8, 0) };
-        var cancel = new Button { Content = "Close", Width = 80, IsCancel = true };
+        var go = new Button { Content = all ? "Replace All" : "Replace", Width = 110, IsDefault = true, Margin = new Thickness(0, 0, 8, 0) };
+        var cancel = new Button { Content = "Cancel", Width = 80, IsCancel = true };
         buttons.Children.Add(go);
         buttons.Children.Add(cancel);
         panel.Children.Add(buttons);
@@ -3264,6 +3352,7 @@ public partial class MainWindow : Window
                 : $"No matches for \"{needle}\"";
             UpdateInfoBar(_currentField ?? FieldModel.Fields[0]);
         };
+        DarkTitleBar(dlg);
         dlg.ShowDialog();
         findBox.Focus(); findBox.SelectAll();
     }
@@ -3444,6 +3533,18 @@ public partial class MainWindow : Window
 
     [System.Runtime.InteropServices.DllImport("dwmapi.dll")]
     private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int value, int size);
+
+    // Attach the dark caption bar to a code-built dialog (matches the main window).
+    internal static void DarkTitleBar(Window w)
+    {
+        w.SourceInitialized += (_, _) =>
+        {
+            var hwnd = new System.Windows.Interop.WindowInteropHelper(w).Handle;
+            int on = 1;
+            if (DwmSetWindowAttribute(hwnd, 20, ref on, 4) != 0)
+                DwmSetWindowAttribute(hwnd, 19, ref on, 4);
+        };
+    }
 
     /// <summary>Switches the native caption bar (icon + title + min/max/close)
     /// to dark mode so it stops clashing with the Midnight Lavender UI.
