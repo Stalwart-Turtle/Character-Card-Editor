@@ -295,6 +295,10 @@
                             </Trigger>
                             <Trigger Property="Orientation" Value="Vertical">
                                 <Setter Property="Width" Value="8"/>
+                                <!-- Vertical scrollbars are direction-reversed by the OS
+                                     theme so minimum sits at the top; without this the
+                                     thumb maps inverted (drag up = scroll down). -->
+                                <Setter TargetName="PART_Track" Property="IsDirectionReversed" Value="True"/>
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
