@@ -3223,7 +3223,7 @@ public partial class MainWindow : Window
             {
                 Title = "Find",
                 Width = 430,
-                Height = 175,
+                SizeToContent = SizeToContent.Height,
                 WindowStartupLocation = WindowStartupLocation.CenterOwner,
                 Owner = this,
                 ResizeMode = ResizeMode.NoResize,
@@ -3240,16 +3240,17 @@ public partial class MainWindow : Window
                 Orientation = System.Windows.Controls.Orientation.Horizontal,
                 HorizontalAlignment = HorizontalAlignment.Right,
             };
-            var prev = new Button { Content = "Find Previous", Width = 110, Margin = new Thickness(0, 0, 8, 0) };
-            var next = new Button { Content = "Find Next", Width = 90, IsDefault = true, Margin = new Thickness(0, 0, 8, 0) };
-            var close = new Button { Content = "Close", Width = 80, IsCancel = true };
+            var prev = new Button { Content = "Prev.", Width = 70, Margin = new Thickness(0, 0, 8, 0) };
+            var next = new Button { Content = "Next", Width = 70, IsDefault = true, Margin = new Thickness(0, 0, 8, 0) };
+            var close = new Button { Content = "Close", Width = 70, IsCancel = true };
+            close.Click += (_, _) => dlg.Close();
             buttons.Children.Add(prev);
             buttons.Children.Add(next);
             buttons.Children.Add(close);
             panel.Children.Add(buttons);
             dlg.Content = panel;
-            prev.Click += (_, _) => FindStep(forward: false);
-            next.Click += (_, _) => FindStep(forward: true);
+            prev.Click += (_, _) => { if (_findBox is not null && _findMatchCase is not null) FindInPane(_findBox.Text, _findMatchCase.IsChecked == true, forward: false); };
+            next.Click += (_, _) => { if (_findBox is not null && _findMatchCase is not null) FindInPane(_findBox.Text, _findMatchCase.IsChecked == true, forward: true); };
             dlg.Closed += (_, _) => { _findWin = null; _findBox = null; _findMatchCase = null; };
             DarkTitleBar(dlg);
             _findWin = dlg;
@@ -3260,14 +3261,15 @@ public partial class MainWindow : Window
         if (_findBox is not null) { _findBox.Focus(); _findBox.SelectAll(); }
     }
 
-    private void FindStep(bool forward)
+    // Shared find/previous navigation: selects the match in the editor pane
+    // and scrolls to it. Used by the Find window and by the Prev./Next buttons
+    // in the Replace dialogs.
+    private bool FindInPane(string needle, bool matchCase, bool forward)
     {
-        if (_findBox is null) return;
-        var needle = _findBox.Text;
-        if (needle.Length == 0) return;
+        if (needle.Length == 0) return false;
         var doc = Editor.Document;
         var text = doc.Text;
-        var cmp = (_findMatchCase?.IsChecked == true) ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase;
+        var cmp = matchCase ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase;
         int found = -1;
         if (forward)
         {
@@ -3289,12 +3291,13 @@ public partial class MainWindow : Window
         {
             StatusText.Foreground = StatusDefaultBrush;
             StatusText.Text = $"No matches for \"{needle}\"";
-            return;
+            return false;
         }
         Editor.Select(found, needle.Length);
         Editor.ScrollToLine(doc.GetLineByOffset(found).LineNumber);
         Editor.CaretOffset = found + needle.Length;
         Editor.Focus();
+        return true;
     }
 
     private void Replace_Click(object sender, RoutedEventArgs e) => ShowReplaceDialog(all: false);
@@ -3325,6 +3328,19 @@ public partial class MainWindow : Window
         var matchCase = new CheckBox { Content = "Match case", IsChecked = true, Margin = new Thickness(0, 0, 0, 12) };
         panel.Children.Add(matchCase);
 
+        var bottom = new Grid();
+        bottom.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        bottom.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        var nav = new StackPanel
+        {
+            Orientation = System.Windows.Controls.Orientation.Horizontal,
+            HorizontalAlignment = HorizontalAlignment.Left,
+        };
+        var navPrev = new Button { Content = "Prev.", Width = 70, Margin = new Thickness(0, 0, 8, 0) };
+        var navNext = new Button { Content = "Next", Width = 70 };
+        nav.Children.Add(navPrev);
+        nav.Children.Add(navNext);
+        Grid.SetColumn(nav, 0);
         var buttons = new StackPanel
         {
             Orientation = System.Windows.Controls.Orientation.Horizontal,
@@ -3334,7 +3350,12 @@ public partial class MainWindow : Window
         var cancel = new Button { Content = "Cancel", Width = 80, IsCancel = true };
         buttons.Children.Add(go);
         buttons.Children.Add(cancel);
-        panel.Children.Add(buttons);
+        Grid.SetColumn(buttons, 1);
+        bottom.Children.Add(nav);
+        bottom.Children.Add(buttons);
+        panel.Children.Add(bottom);
+        navPrev.Click += (_, _) => FindInPane(findBox.Text, matchCase.IsChecked == true, forward: false);
+        navNext.Click += (_, _) => FindInPane(findBox.Text, matchCase.IsChecked == true, forward: true);
         dlg.Content = panel;
 
         go.Click += (_, _) =>
@@ -3362,7 +3383,18 @@ public partial class MainWindow : Window
         var doc = Editor.Document;
         var text = doc.Text;
         var cmp = matchCase ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase;
-        // start searching after current caret
+        // if the current selection already matches, replace exactly that
+        // instance (the user browsed to it with Prev./Next)
+        if (Editor.SelectionLength == needle.Length &&
+            Editor.SelectionStart + needle.Length <= text.Length &&
+            string.Equals(text.Substring(Editor.SelectionStart, needle.Length), needle, cmp))
+        {
+            int sel = Editor.SelectionStart;
+            doc.Replace(sel, needle.Length, replacement);
+            Editor.CaretOffset = sel + replacement.Length;
+            return 1;
+        }
+        // otherwise start searching after current caret
         int start = Math.Max(0, Editor.CaretOffset);
         int idx = text.IndexOf(needle, start, cmp);
         if (idx < 0) idx = text.IndexOf(needle, 0, cmp); // wrap
