@@ -18,9 +18,9 @@ public partial class MainWindow : Window
 {
     private CardDocument? _doc;
     private FieldDef? _currentField;
-    private Window? _findWin;
-    private TextBox? _findBox;
-    private CheckBox? _findMatchCase;
+    // Find|Replace bar (Firefox-style, docked under the edit pane)
+    private FrHighlightRenderer? _frRenderer;
+    private System.Windows.Threading.DispatcherTimer? _frHighlightTimer;
     private bool _dirty;
     private JsonNode? _originalRoot; // load-time snapshot — what Revert field edit restores
     private JsonNode? _savedRoot;    // last saved state — what "unsaved changes" is measured against
@@ -46,6 +46,16 @@ public partial class MainWindow : Window
         Current = this;
         PendingEdits.MigrateLegacyStore();
         Editor.Document.TextChanged += (_, _) => { if (!_suppressDirty) MarkDirty(); };
+
+        // Find|Replace bar: register the 'Highlight All' background renderer,
+        // plus the placeholder and live-refresh hooks.
+        _frRenderer = new FrHighlightRenderer(Editor.TextArea.TextView);
+        Editor.TextArea.TextView.BackgroundRenderers.Add(_frRenderer);
+        FrFindBox.TextChanged += (_, _) => { FrSyncPlaceholder(FrFindBox, FrFindPlaceholder); FrUpdateHighlights(); };
+        FrReplaceBox.TextChanged += (_, _) => FrSyncPlaceholder(FrReplaceBox, FrReplacePlaceholder);
+        Editor.Document.TextChanged += (_, _) => { if (FindReplaceBar.Visibility == Visibility.Visible) ScheduleFrHighlightRefresh(); };
+        _frHighlightTimer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(300) };
+        _frHighlightTimer.Tick += (_, _) => { _frHighlightTimer.Stop(); FrUpdateHighlights(); };
         RebuildRecentMenu();
 
         // Crash resilience: while the card has uncommitted edits, flush them to
@@ -686,6 +696,7 @@ public partial class MainWindow : Window
             HtmlToggle.Visibility = Visibility.Collapsed;
             GuardToggle.Visibility = Visibility.Collapsed;
             _lastFieldKey = f.Key;
+            FrSyncReplaceEnabled();
             NameBox.Focus();
             return;
         }
@@ -750,6 +761,7 @@ public partial class MainWindow : Window
         _lastFieldKey = f.Key;
         ApplyHtmlMode();
         if (_htmlMode) _ = ShowHtmlViewAsync(); // same field reloaded: re-render the new text
+        FrSyncReplaceEnabled();
         Editor.Focus();
         }
         finally { _suppressDirty = false; }
@@ -1023,6 +1035,7 @@ public partial class MainWindow : Window
         GuardEditBtn.Foreground = _guardMode ? Theme.Accent : Theme.Muted;
         GuardEditBtn.BorderBrush = _guardMode ? Theme.Accent : Theme.Line;
         GuardEditBtn.FontWeight = _guardMode ? FontWeights.SemiBold : FontWeights.Normal;
+        FrSyncReplaceEnabled();
     }
 
     // ================= Creator Notes: Plain Text / HTML toggle =================
@@ -1150,6 +1163,7 @@ public partial class MainWindow : Window
         HtmlRenderedBtn.Foreground = _htmlMode ? Theme.Accent : Theme.Muted;
         HtmlRenderedBtn.BorderBrush = _htmlMode ? Theme.Accent : Theme.Line;
         HtmlRenderedBtn.FontWeight = _htmlMode ? FontWeights.SemiBold : FontWeights.Normal;
+        FrSyncReplaceEnabled();
     }
 
     // ================= Greeting navigator =================
@@ -3254,215 +3268,284 @@ public partial class MainWindow : Window
     private void Paste_Click(object sender, RoutedEventArgs e) => Editor.Paste();
     private void SelectAll_Click(object sender, RoutedEventArgs e) { Editor.SelectAll(); Editor.Focus(); }
 
-    // Find is a small non-modal dark window (the AvalonEdit SearchPanel was
-    // light-themed and confusing to use); it stays open while browsing so
-    // Find Next / Find Previous can be clicked repeatedly.
-    private void Find_Click(object sender, RoutedEventArgs e)
+    // ================= Find|Replace bar =================
+    // Firefox-style bar docked under the edit pane (see FindReplaceBar in the
+    // XAML): it pushes the pane up instead of floating over content. All
+    // search logic runs against the AvalonEdit pane's document; 'Highlight
+    // All' uses AvalonEdit's own SearchResultBackgroundRenderer.
+
+    private void FindReplaceBar_Click(object sender, RoutedEventArgs e) => FrOpen();
+
+    private void FrOpen()
     {
-        if (_doc is null) return;
-        if (_findWin is null)
-        {
-            var dlg = new Window
-            {
-                Title = "Find",
-                Width = 430,
-                SizeToContent = SizeToContent.Height,
-                WindowStartupLocation = WindowStartupLocation.CenterOwner,
-                Owner = this,
-                ResizeMode = ResizeMode.NoResize,
-                Background = Theme.Bg,
-            };
-            var panel = new StackPanel { Margin = new Thickness(14) };
-            panel.Children.Add(new TextBlock { Text = "Find what:" });
-            _findBox = new TextBox { Margin = new Thickness(0, 4, 0, 10), FontSize = 13, Padding = new Thickness(4) };
-            panel.Children.Add(_findBox);
-            _findMatchCase = new CheckBox { Content = "Match case", IsChecked = true, Margin = new Thickness(0, 0, 0, 12) };
-            panel.Children.Add(_findMatchCase);
-            var buttons = new StackPanel
-            {
-                Orientation = System.Windows.Controls.Orientation.Horizontal,
-                HorizontalAlignment = HorizontalAlignment.Right,
-            };
-            var prev = new Button { Content = "Prev.", Width = 70, Margin = new Thickness(0, 0, 8, 0) };
-            var next = new Button { Content = "Next", Width = 70, IsDefault = true, Margin = new Thickness(0, 0, 8, 0) };
-            var close = new Button { Content = "Close", Width = 70, IsCancel = true };
-            close.Click += (_, _) => dlg.Close();
-            buttons.Children.Add(prev);
-            buttons.Children.Add(next);
-            buttons.Children.Add(close);
-            panel.Children.Add(buttons);
-            dlg.Content = panel;
-            prev.Click += (_, _) => { if (_findBox is not null && _findMatchCase is not null) FindInPane(_findBox.Text, _findMatchCase.IsChecked == true, forward: false); };
-            next.Click += (_, _) => { if (_findBox is not null && _findMatchCase is not null) FindInPane(_findBox.Text, _findMatchCase.IsChecked == true, forward: true); };
-            dlg.Closed += (_, _) => { _findWin = null; _findBox = null; _findMatchCase = null; };
-            DarkTitleBar(dlg);
-            _findWin = dlg;
-        }
-        if (_findBox is not null && Editor.SelectedText.Length > 0) _findBox.Text = Editor.SelectedText;
-        _findWin.Show();
-        _findWin.Activate();
-        if (_findBox is not null) { _findBox.Focus(); _findBox.SelectAll(); }
+        if (_doc is null || _mode != EditorMode.Edit) return;
+        FindReplaceBar.Visibility = Visibility.Visible;
+        // pre-fill from the current selection when it's a simple term
+        var sel = Editor.SelectedText;
+        if (sel.Length > 0 && !sel.Contains('\n')) FrFindBox.Text = sel;
+        FrSyncReplaceEnabled();
+        FrUpdateHighlights();
+        FrFindBox.Focus();
+        FrFindBox.SelectAll();
     }
 
-    // Shared find/previous navigation: selects the match in the editor pane
-    // and scrolls to it. Used by the Find window and by the Prev./Next buttons
-    // in the Replace dialogs.
-    private bool FindInPane(string needle, bool matchCase, bool forward)
+    private void FrClose_Click(object sender, RoutedEventArgs e) => FrClose();
+
+    private void FrClose()
     {
-        if (needle.Length == 0) return false;
+        FindReplaceBar.Visibility = Visibility.Collapsed;
+        FrUpdateHighlights(); // clears, because the bar is hidden
+        if (Editor.IsVisible && !Editor.IsReadOnly) Editor.Focus();
+    }
+
+    private static void FrSyncPlaceholder(TextBox box, TextBlock placeholder) =>
+        placeholder.Visibility = string.IsNullOrEmpty(box.Text) ? Visibility.Visible : Visibility.Collapsed;
+
+    /// <summary>True when the right pane currently shows editable text. The
+    /// replace controls only apply there; Display/HTML views, the reorder
+    /// list, the Name pane and guarded View mode grey them out. State-based
+    /// (not Editor.IsVisible) because IsVisible lags a same-tick Visibility
+    /// change.</summary>
+    private bool FrPaneEditable()
+    {
+        if (_currentField is null) return false;
+        if (_currentField.Key == "Name") return false;
+        if (_reorderMode) return false;
+        if (_htmlMode) return false;
+        if (_currentField.Guarded && !_guardMode) return false;
+        return true;
+    }
+
+    /// <summary>Replace controls only apply where the pane is editable text;
+    /// Display/HTML views, the reorder list and guarded View mode grey them out.</summary>
+    private void FrSyncReplaceEnabled()
+    {
+        bool editable = FrPaneEditable();
+        FrReplaceBox.IsEnabled = editable;
+        FrReplaceBtn.IsEnabled = editable;
+        FrReplaceAllBtn.IsEnabled = editable;
+    }
+
+    private void FrOptions_Changed(object sender, RoutedEventArgs e) => FrUpdateHighlights();
+
+    private void FindBar_PreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Escape) { FrClose(); e.Handled = true; }
+        else if (e.Key == Key.Enter && ReferenceEquals(e.OriginalSource, FrFindBox))
+        {
+            FrFindStep(forward: (Keyboard.Modifiers & ModifierKeys.Shift) == 0);
+            e.Handled = true;
+        }
+    }
+
+    private void ScheduleFrHighlightRefresh()
+    {
+        if (_frHighlightTimer is null) return;
+        _frHighlightTimer.Stop();
+        _frHighlightTimer.Start();
+    }
+
+    /// <summary>Rebuilds the 'Highlight All' marker set from the current
+    /// search term. Runs against the live document; debounced while typing.</summary>
+    private void FrUpdateHighlights()
+    {
+        var segments = new List<(int Start, int Length)>();
+        if (FindReplaceBar.Visibility == Visibility.Visible && FrHighlightAll.IsChecked == true)
+        {
+            var term = FrFindBox.Text;
+            if (term.Length > 0)
+            {
+                var text = Editor.Document.Text;
+                var options = FrMatchCase.IsChecked == true
+                    ? System.Text.RegularExpressions.RegexOptions.None
+                    : System.Text.RegularExpressions.RegexOptions.IgnoreCase;
+                int added = 0;
+                foreach (System.Text.RegularExpressions.Match m in System.Text.RegularExpressions.Regex.Matches(
+                             text, System.Text.RegularExpressions.Regex.Escape(term), options))
+                {
+                    segments.Add((m.Index, m.Length));
+                    if (++added >= 20000) break; // safety cap for pathological documents
+                }
+            }
+        }
+        _frRenderer?.SetSegments(segments);
+    }
+
+    private void FrPrev_Click(object sender, RoutedEventArgs e) => FrFindStep(forward: false);
+    private void FrNext_Click(object sender, RoutedEventArgs e) => FrFindStep(forward: true);
+
+    /// <summary>▲/▼ navigation: selects the next/previous occurrence (wrapping)
+    /// and vertically centers it in the pane, Firefox-style.</summary>
+    private void FrFindStep(bool forward)
+    {
+        var term = FrFindBox.Text;
+        if (term.Length == 0)
+        {
+            StatusText.Foreground = StatusDefaultBrush;
+            StatusText.Text = "Type a search term in the Find|Replace bar.";
+            return;
+        }
         var doc = Editor.Document;
         var text = doc.Text;
-        var cmp = matchCase ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase;
+        var cmp = FrMatchCase.IsChecked == true ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase;
         int found = -1;
         if (forward)
         {
             int start = Math.Max(Editor.CaretOffset, 0);
-            // if the current selection already equals the needle, skip past it
-            if (Editor.SelectionLength == needle.Length && Editor.SelectionStart + needle.Length <= text.Length &&
-                string.Equals(text.Substring(Editor.SelectionStart, needle.Length), needle, cmp))
-                start += needle.Length;
-            found = text.IndexOf(needle, Math.Min(start, text.Length), cmp);
-            if (found < 0 && start > 0) found = text.IndexOf(needle, 0, cmp); // wrap
+            // if the current selection already equals the term, skip past it
+            if (Editor.SelectionLength == term.Length &&
+                Editor.SelectionStart + term.Length <= text.Length &&
+                string.Equals(text.Substring(Editor.SelectionStart, term.Length), term, cmp))
+                start += term.Length;
+            found = text.IndexOf(term, Math.Min(start, text.Length), cmp);
+            if (found < 0 && start > 0) found = text.IndexOf(term, 0, cmp); // wrap
         }
         else
         {
             int limit = Math.Min(Editor.SelectionStart, text.Length);
-            if (limit > 0) found = text.Substring(0, limit).LastIndexOf(needle, cmp);
-            if (found < 0) found = text.LastIndexOf(needle, cmp); // wrap
+            if (limit > 0) found = text.Substring(0, limit).LastIndexOf(term, cmp);
+            if (found < 0) found = text.LastIndexOf(term, cmp); // wrap
         }
         if (found < 0)
         {
             StatusText.Foreground = StatusDefaultBrush;
-            StatusText.Text = $"No matches for \"{needle}\"";
-            return false;
+            StatusText.Text = $"No matches for \"{term}\"";
+            return;
         }
-        Editor.Select(found, needle.Length);
-        Editor.ScrollToLine(doc.GetLineByOffset(found).LineNumber);
-        Editor.CaretOffset = found + needle.Length;
-        Editor.Focus();
-        return true;
+        Editor.Select(found, term.Length);
+        // vertically center the matched line in the pane (Firefox-style)
+        int line = doc.GetLineByOffset(found).LineNumber;
+        double lineTop = Editor.TextArea.TextView.GetVisualTopByDocumentLine(line);
+        double target = lineTop - Editor.ViewportHeight / 2.0
+                        + Editor.TextArea.TextView.DefaultLineHeight / 2.0;
+        Editor.ScrollToVerticalOffset(Math.Max(0, target));
+        FrUpdateHighlights();
     }
 
-    private void Replace_Click(object sender, RoutedEventArgs e) => ShowReplaceDialog(all: false);
-    private void ReplaceAll_Click(object sender, RoutedEventArgs e) => ShowReplaceDialog(all: true);
+    /// <summary>'Replace' acts ONLY on the occurrence browsed to with ▲/▼ —
+    /// the current selection must equal the search term — then jumps to the
+    /// next occurrence (Firefox behaviour).</summary>
+    private void FrReplace_Click(object sender, RoutedEventArgs e)
+    {
+        if (!FrPaneEditable()) return;
+        var term = FrFindBox.Text;
+        if (term.Length == 0) return;
+        var doc = Editor.Document;
+        var text = doc.Text;
+        var cmp = FrMatchCase.IsChecked == true ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase;
+        if (Editor.SelectionLength != term.Length ||
+            Editor.SelectionStart + term.Length > text.Length ||
+            !string.Equals(text.Substring(Editor.SelectionStart, term.Length), term, cmp))
+        {
+            StatusText.Foreground = StatusDefaultBrush;
+            StatusText.Text = "Browse to an occurrence with \u25B2/\u25BC first, then Replace.";
+            return;
+        }
+        int sel = Editor.SelectionStart;
+        var repl = FrReplaceBox.Text;
+        doc.Replace(sel, term.Length, repl);
+        Editor.CaretOffset = sel + repl.Length;
+        MarkDirty();
+        UpdateInfoBar(_currentField ?? FieldModel.Fields[0]);
+        StatusText.Foreground = StatusDefaultBrush;
+        StatusText.Text = $"Replaced 1 occurrence of \"{term}\"";
+        FrFindStep(forward: true); // jump to the next occurrence after the replacement
+    }
+
+    /// <summary>'Replace All' replaces every instance as a single undo step.</summary>
+    private void FrReplaceAll_Click(object sender, RoutedEventArgs e)
+    {
+        if (!FrPaneEditable()) return;
+        var term = FrFindBox.Text;
+        if (term.Length == 0) return;
+        var doc = Editor.Document;
+        var cmp = FrMatchCase.IsChecked == true ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase;
+        var repl = FrReplaceBox.Text;
+        int count = 0;
+        var stack = doc.UndoStack;
+        stack.StartUndoGroup();
+        try
+        {
+            var text = doc.Text;
+            int idx = 0;
+            while ((idx = text.IndexOf(term, idx, cmp)) >= 0)
+            {
+                doc.Replace(idx, term.Length, repl);
+                idx += repl.Length;
+                count++;
+                text = doc.Text;
+            }
+        }
+        finally { stack.EndUndoGroup(); }
+        if (count > 0)
+        {
+            MarkDirty();
+            UpdateInfoBar(_currentField ?? FieldModel.Fields[0]);
+        }
+        StatusText.Foreground = StatusDefaultBrush;
+        StatusText.Text = count > 0
+            ? $"Replaced {count} occurrence(s) of \"{term}\""
+            : $"No matches for \"{term}\"";
+        FrUpdateHighlights();
+    }
+
     private void RevertField_Click(object sender, RoutedEventArgs e) => RevertCurrentField();
 
-    private void ShowReplaceDialog(bool all)
+    /// <summary>Draws translucent lavender markers behind every occurrence of
+    /// the current search term ('Highlight All'). AvalonEdit's own
+    /// SearchResultBackgroundRenderer is internal, so this is a small
+    /// public-API equivalent: segments are document offsets, drawn
+    /// line-span by line-span with GetVisualPosition.</summary>
+    private sealed class FrHighlightRenderer : ICSharpCode.AvalonEdit.Rendering.IBackgroundRenderer
     {
-        if (_doc is null) return;
-        var dlg = new Window
-        {
-            Title = all ? "Replace All" : "Replace",
-            Width = 430,
-            SizeToContent = SizeToContent.Height,
-            WindowStartupLocation = WindowStartupLocation.CenterOwner,
-            Owner = this,
-            ResizeMode = ResizeMode.NoResize,
-            Background = Theme.Bg,
-        };
-        var panel = new StackPanel { Margin = new Thickness(14) };
-        panel.Children.Add(new TextBlock { Text = "Find:" });
-        var findBox = new TextBox { Margin = new Thickness(0, 4, 0, 10), FontSize = 13, Padding = new Thickness(4) };
-        findBox.Text = Editor.SelectedText;
-        panel.Children.Add(findBox);
-        panel.Children.Add(new TextBlock { Text = "Replace with:" });
-        var replBox = new TextBox { Margin = new Thickness(0, 4, 0, 12), FontSize = 13, Padding = new Thickness(4) };
-        panel.Children.Add(replBox);
-        var matchCase = new CheckBox { Content = "Match case", IsChecked = true, Margin = new Thickness(0, 0, 0, 12) };
-        panel.Children.Add(matchCase);
+        private readonly ICSharpCode.AvalonEdit.Rendering.TextView _textView;
+        private readonly List<(int Start, int Length)> _segments = new();
+        private readonly System.Windows.Media.Brush _brush;
 
-        var bottom = new Grid();
-        bottom.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        bottom.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        var nav = new StackPanel
+        public FrHighlightRenderer(ICSharpCode.AvalonEdit.Rendering.TextView textView)
         {
-            Orientation = System.Windows.Controls.Orientation.Horizontal,
-            HorizontalAlignment = HorizontalAlignment.Left,
-        };
-        var navPrev = new Button { Content = "Prev.", Width = 70, Margin = new Thickness(0, 0, 8, 0) };
-        var navNext = new Button { Content = "Next", Width = 70 };
-        nav.Children.Add(navPrev);
-        nav.Children.Add(navNext);
-        Grid.SetColumn(nav, 0);
-        var buttons = new StackPanel
-        {
-            Orientation = System.Windows.Controls.Orientation.Horizontal,
-            HorizontalAlignment = HorizontalAlignment.Right,
-        };
-        var go = new Button { Content = all ? "Replace All" : "Replace", Width = 110, IsDefault = true, Margin = new Thickness(0, 0, 8, 0) };
-        var cancel = new Button { Content = "Cancel", Width = 80, IsCancel = true };
-        buttons.Children.Add(go);
-        buttons.Children.Add(cancel);
-        Grid.SetColumn(buttons, 1);
-        bottom.Children.Add(nav);
-        bottom.Children.Add(buttons);
-        panel.Children.Add(bottom);
-        navPrev.Click += (_, _) => FindInPane(findBox.Text, matchCase.IsChecked == true, forward: false);
-        navNext.Click += (_, _) => FindInPane(findBox.Text, matchCase.IsChecked == true, forward: true);
-        dlg.Content = panel;
-
-        go.Click += (_, _) =>
-        {
-            var needle = findBox.Text;
-            if (string.IsNullOrEmpty(needle)) return;
-            int count;
-            if (all)
-                count = ReplaceAllOccurrences(needle, replBox.Text, matchCase.IsChecked == true);
-            else
-                count = ReplaceNextOccurrence(needle, replBox.Text, matchCase.IsChecked == true);
-            MarkDirty();
-            StatusText.Foreground = StatusDefaultBrush; StatusText.Text = count > 0
-                ? $"Replaced {count} occurrence(s) of \"{needle}\""
-                : $"No matches for \"{needle}\"";
-            UpdateInfoBar(_currentField ?? FieldModel.Fields[0]);
-        };
-        DarkTitleBar(dlg);
-        dlg.ShowDialog();
-        findBox.Focus(); findBox.SelectAll();
-    }
-
-    private int ReplaceNextOccurrence(string needle, string replacement, bool matchCase)
-    {
-        var doc = Editor.Document;
-        var text = doc.Text;
-        var cmp = matchCase ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase;
-        // if the current selection already matches, replace exactly that
-        // instance (the user browsed to it with Prev./Next)
-        if (Editor.SelectionLength == needle.Length &&
-            Editor.SelectionStart + needle.Length <= text.Length &&
-            string.Equals(text.Substring(Editor.SelectionStart, needle.Length), needle, cmp))
-        {
-            int sel = Editor.SelectionStart;
-            doc.Replace(sel, needle.Length, replacement);
-            Editor.CaretOffset = sel + replacement.Length;
-            return 1;
+            _textView = textView;
+            _brush = new SolidColorBrush(Color.FromArgb(0x59, 0xB5, 0xA5, 0xFF));
+            _brush.Freeze();
         }
-        // otherwise start searching after current caret
-        int start = Math.Max(0, Editor.CaretOffset);
-        int idx = text.IndexOf(needle, start, cmp);
-        if (idx < 0) idx = text.IndexOf(needle, 0, cmp); // wrap
-        if (idx < 0) return 0;
-        doc.Replace(idx, needle.Length, replacement);
-        Editor.CaretOffset = idx + replacement.Length;
-        return 1;
-    }
 
-    private int ReplaceAllOccurrences(string needle, string replacement, bool matchCase)
-    {
-        var doc = Editor.Document;
-        var text = doc.Text;
-        var cmp = matchCase ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase;
-        int count = 0, idx = 0;
-        while ((idx = text.IndexOf(needle, idx, cmp)) >= 0)
+        public ICSharpCode.AvalonEdit.Rendering.KnownLayer Layer =>
+            ICSharpCode.AvalonEdit.Rendering.KnownLayer.Background;
+
+        public void SetSegments(List<(int Start, int Length)> segments)
         {
-            doc.Replace(idx, needle.Length, replacement);
-            // offsets shift by replacement length difference
-            idx += replacement.Length;
-            count++;
-            // rebuild text view for next search (doc.Text reflects change)
-            text = doc.Text;
+            _segments.Clear();
+            _segments.AddRange(segments);
+            _textView.InvalidateVisual();
         }
-        return count;
+
+        public void Draw(ICSharpCode.AvalonEdit.Rendering.TextView textView, System.Windows.Media.DrawingContext dc)
+        {
+            if (_segments.Count == 0) return;
+            var doc = textView.Document;
+            foreach (var (start, length) in _segments)
+            {
+                int end = start + length;
+                int offset = start;
+                while (offset < end)
+                {
+                    var line = doc.GetLineByOffset(offset);
+                    int segStart = Math.Max(offset, line.Offset);
+                    int segEnd = Math.Min(end, line.EndOffset);
+                    if (segEnd > segStart)
+                    {
+                        var topLeft = textView.GetVisualPosition(
+                            new ICSharpCode.AvalonEdit.TextViewPosition(line.LineNumber, segStart - line.Offset),
+                            ICSharpCode.AvalonEdit.Rendering.VisualYPosition.LineTop);
+                        var bottomRight = textView.GetVisualPosition(
+                            new ICSharpCode.AvalonEdit.TextViewPosition(line.LineNumber, segEnd - line.Offset),
+                            ICSharpCode.AvalonEdit.Rendering.VisualYPosition.LineBottom);
+                        dc.DrawRectangle(_brush, null, new System.Windows.Rect(topLeft, bottomRight));
+                    }
+                    offset = line.EndOffset;
+                }
+            }
+        }
     }
 
     // ================= Card menu =================
@@ -3655,9 +3738,9 @@ public partial class MainWindow : Window
                  (Keyboard.Modifiers & ModifierKeys.Shift) != 0)
         { ExportCard_Click(this, new RoutedEventArgs()); e.Handled = true; }
         else if (e.Key == System.Windows.Input.Key.F && (Keyboard.Modifiers & ModifierKeys.Control) != 0)
-        { Find_Click(this, new RoutedEventArgs()); e.Handled = true; }
+        { FindReplaceBar_Click(this, new RoutedEventArgs()); e.Handled = true; }
         else if (e.Key == System.Windows.Input.Key.H && (Keyboard.Modifiers & ModifierKeys.Control) != 0)
-        { Replace_Click(this, new RoutedEventArgs()); e.Handled = true; }
+        { FindReplaceBar_Click(this, new RoutedEventArgs()); e.Handled = true; }
         base.OnKeyDown(e);
     }
 }

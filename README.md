@@ -150,11 +150,15 @@ as approved: green `#90EE90` in sync, yellow `#FFD700` uncommitted edits.
   `<ST>\public`, and Batch Save copies local items straight off disk.
   Removing the location forgets it and breaks localized media again.
 - **PNG preview** (top-left) with the spec version label underneath.
-- **Find / Replace / Replace All** (Ctrl+F, Ctrl+H): Find is a small dark
-  non-modal window (Prev. / Next with wrap-around, Match case); Replace and
-  Replace All are dark dialogs with Prev. / Next at the bottom left (they
-  select the match in the pane so occurrences can be browsed) and the action
-  plus Cancel at the bottom right — Replace acts on the selected instance.
+- **Find | Replace** (Ctrl+F, Ctrl+H): a Firefox-style bar docked at the
+  bottom of the edit pane (it pushes the content up, never overlays). Find
+  box with ▲/▼ navigation (wrap-around, matches centered in the view),
+  Highlight All (lavender markers over every occurrence, live-updating) and
+  Match Case checkboxes; Replace-with box with Replace and Replace All. A
+  single Replace acts on the occurrence you are currently browsing (▲/▼ or
+  click), then jumps to the next; Replace All is one undo unit. The replace
+  controls grey out whenever the pane is not editable text (Display/HTML
+  views, the reorder list, the Name field, guarded fields in View mode).
   Full Undo/Redo/Cut/Copy/Paste/Select All as well.
 - **Convert** between v2 and v3. Converting v3→v2 stashes v3-only fields under
   `data.extensions.ccv3` instead of destroying them; saving a v3 card as PNG

@@ -74,9 +74,7 @@
                 <MenuItem Header="_Paste" InputGestureText="Ctrl+V" Click="Paste_Click"/>
                 <MenuItem Header="Select _All" InputGestureText="Ctrl+A" Click="SelectAll_Click"/>
                 <Separator/>
-                <MenuItem Header="_Find..." InputGestureText="Ctrl+F" Click="Find_Click"/>
-                <MenuItem Header="_Replace..." InputGestureText="Ctrl+H" Click="Replace_Click"/>
-                <MenuItem Header="Replace _All" Click="ReplaceAll_Click"/>
+                <MenuItem Header="Find|Replace" InputGestureText="Ctrl+F" Click="FindReplaceBar_Click"/>
                 <Separator/>
                 <MenuItem x:Name="RevertFieldItem" Header="_Revert field edit" Click="RevertField_Click"
                           ToolTip="Discard the current uncommitted edit to the selected field"/>
@@ -316,6 +314,71 @@
                                 Click="ApplyName_Click" IsDefault="True"
                                 ToolTip="Write the name into the card (drives {{char}} substitution)"/>
                     </StackPanel>
+                </Border>
+
+                <!-- Find|Replace bar (Firefox-style): docks under the edit pane and
+                     pushes it up rather than floating over content. Only shown in
+                     Edit mode over the right pane. -->
+                <Border x:Name="FindReplaceBar" DockPanel.Dock="Bottom" Visibility="Collapsed"
+                        Background="#FF202430" BorderBrush="#FF34394A" BorderThickness="1"
+                        CornerRadius="4" Padding="8,5" Margin="0,6,0,0"
+                        PreviewKeyDown="FindBar_PreviewKeyDown">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="220"/>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <!-- find box with disappearing 'Find' placeholder -->
+                        <Grid Grid.Column="0">
+                            <TextBox x:Name="FrFindBox" FontSize="13" Padding="5,3"
+                                     VerticalContentAlignment="Center"
+                                     ToolTip="Type a search term. Enter = find next, Shift+Enter = find previous."/>
+                            <TextBlock x:Name="FrFindPlaceholder" Text="Find" IsHitTestVisible="False"
+                                       Foreground="#FF8F96AD" FontSize="13" Margin="7,0"
+                                       VerticalAlignment="Center" HorizontalAlignment="Left"/>
+                        </Grid>
+                        <!-- previous / next -->
+                        <StackPanel Grid.Column="1" Orientation="Horizontal" Margin="6,0,0,0">
+                            <Button x:Name="FrPrevBtn" Content="▲" Padding="8,3" Click="FrPrev_Click"
+                                    ToolTip="Find previous (wraps around)"/>
+                            <Button x:Name="FrNextBtn" Content="▼" Padding="8,3" Margin="4,0,0,0" Click="FrNext_Click"
+                                    ToolTip="Find next (wraps around)"/>
+                        </StackPanel>
+                        <!-- options -->
+                        <StackPanel Grid.Column="2" Orientation="Horizontal" Margin="12,0,0,0" VerticalAlignment="Center">
+                            <CheckBox x:Name="FrHighlightAll" Content="Highlight All" VerticalAlignment="Center"
+                                      Checked="FrOptions_Changed" Unchecked="FrOptions_Changed"
+                                      ToolTip="Highlight every instance of the search term in the pane"/>
+                            <CheckBox x:Name="FrMatchCase" Content="Match Case" IsChecked="True" Margin="12,0,0,0"
+                                      VerticalAlignment="Center" Checked="FrOptions_Changed" Unchecked="FrOptions_Changed"
+                                      ToolTip="Searches are case sensitive when checked"/>
+                        </StackPanel>
+                        <!-- replace box with disappearing 'Replace with' placeholder -->
+                        <Grid Grid.Column="4" Margin="12,0,0,0">
+                            <TextBox x:Name="FrReplaceBox" FontSize="13" Padding="5,3"
+                                     VerticalContentAlignment="Center"
+                                     ToolTip="Replacement text. 'Replace' acts on the occurrence browsed to with ▲/▼; 'Replace All' replaces every instance."/>
+                            <TextBlock x:Name="FrReplacePlaceholder" Text="Replace with" IsHitTestVisible="False"
+                                       Foreground="#FF8F96AD" FontSize="13" Margin="7,0"
+                                       VerticalAlignment="Center" HorizontalAlignment="Left"/>
+                        </Grid>
+                        <!-- replace / replace all -->
+                        <StackPanel Grid.Column="5" Orientation="Horizontal" Margin="8,0,0,0">
+                            <Button x:Name="FrReplaceBtn" Content="Replace" Padding="12,3" Click="FrReplace_Click"
+                                    ToolTip="Replace the occurrence currently browsed to (use ▲/▼)"/>
+                            <Button x:Name="FrReplaceAllBtn" Content="Replace All" Padding="12,3" Margin="6,0,0,0" Click="FrReplaceAll_Click"
+                                    ToolTip="Replace every instance of the search term"/>
+                        </StackPanel>
+                        <!-- close -->
+                        <Button Grid.Column="7" x:Name="FrCloseBtn" Content="✕" Padding="8,3" Margin="10,0,0,0" Click="FrClose_Click"
+                                ToolTip="Close the Find|Replace bar (Esc)"/>
+                    </Grid>
                 </Border>
 
                 <Grid>
